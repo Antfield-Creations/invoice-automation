@@ -66,14 +66,24 @@ jobs:
           sudo apt-get install -y pass
           pass init "$GPG_KEY_ID"
 
+      # TOTP 2FA is fully automatable: compute the current 30-second code from
+      # the shared secret at runtime. Skipped when PROTON_TOTP_SECRET is unset.
+      - name: Compute TOTP code (only when 2FA is enabled)
+        env:
+          PROTON_TOTP_SECRET: ${{ secrets.PROTON_TOTP_SECRET }}
+        run: |
+          if [ -n "$PROTON_TOTP_SECRET" ]; then
+            sudo apt-get install -y oathtool
+            echo "PROTON_TOTP_CODE=$(oathtool --totp -b "$PROTON_TOTP_SECRET")" >> "$GITHUB_ENV"
+          fi
+
       - name: Proton Drive login
         run: make drive-login
         env:
           PROTON_DRIVE_CREDENTIALS_STORE: pass
           PROTON_USERNAME: ${{ secrets.PROTON_USERNAME }}
           PROTON_PASSWORD: ${{ secrets.PROTON_PASSWORD }}
-          # empty when the secret is unset (account has no 2FA, by decision)
-          PROTON_TOTP: ${{ secrets.PROTON_TOTP_SECRET }}
+          # PROTON_TOTP_CODE arrives via GITHUB_ENV from the step above
 
       - name: Start Proton Mail Bridge
         run: |

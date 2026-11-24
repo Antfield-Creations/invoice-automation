@@ -30,7 +30,7 @@ COMMON_ENV = RECIPIENTS_FILE=$(WORK_DIR)/leden.csv
 # Local Proton credentials live in a gitignored .env (never commit it).
 # In CI the same variables come from GitHub repository secrets instead.
 -include .env
-export PROTON_USERNAME PROTON_PASSWORD PROTON_TOTP PROTON_MAILBOX_PASSWORD
+export PROTON_USERNAME PROTON_PASSWORD PROTON_TOTP PROTON_TOTP_CODE PROTON_MAILBOX_PASSWORD
 export SMTP_HOST SMTP_PORT SMTP_TLS SMTP_USER SMTP_PASSWORD
 
 .PHONY: install install-system install-cli lint test coverage drive-login fetch-recipients generate send run archive bridge-login bridge-up bridge-creds check-no-pii clean
@@ -82,8 +82,12 @@ archive:
 # Proton Mail Bridge lifecycle (decided mail path). Login once via stdin
 # (CI feeds credentials from secrets); afterwards the session persists
 # in the mounted volume and bridge-up just starts the container.
+# Prompts are fed in order: login, username, password, TOTP code (only when
+# PROTON_TOTP_CODE is set, i.e. 2FA enabled). Adjust if Bridge changes prompts.
 bridge-login:
-	docker run -i --rm -v $(BRIDGE_DATA):/home/bridge $(BRIDGE_IMAGE) init
+	@{ echo login; echo "$$PROTON_USERNAME"; echo "$$PROTON_PASSWORD"; \
+	   [ -n "$$PROTON_TOTP_CODE" ] && echo "$$PROTON_TOTP_CODE"; true; } \
+	  | docker run -i --rm -v $(BRIDGE_DATA):/home/bridge $(BRIDGE_IMAGE) init
 
 bridge-up:
 	docker run -d --name $(BRIDGE_CONTAINER) \
