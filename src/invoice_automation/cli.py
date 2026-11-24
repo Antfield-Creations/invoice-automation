@@ -161,9 +161,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     log_path = _write_log(out_dir, log_rows)
 
     # Archive to Proton Drive even on dry-run (that is how PDFs are inspected);
-    # only the e-mail is skipped on dry-run.
+    # only the e-mail is skipped on dry-run. The archive folder is flat
+    # (all invoices in one folder), not organised by year/month.
     if not args.no_archive and 'drive' in config:
-        archive_remote = f"{config['drive']['archive_root']}/{year}/{month}"
+        archive_remote = config['drive']['archive_root']
         print(f'Archiving {out_dir} to Proton Drive: {archive_remote}')
         drive.upload(out_dir, archive_remote)
 

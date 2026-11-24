@@ -16,8 +16,8 @@ invoice:
   month:
 templates_dir: {templates}
 drive:
-  members_path: /Leden/leden.csv
-  archive_root: /Facturen
+  members_path: /Ledenadministratie.csv
+  archive_root: /Ledenfacturen
 recipients:
   active_values: [Ja]
 mail:
@@ -69,7 +69,7 @@ def test_dry_run_generates_pdf_named_after_invoice_id_and_log(workspace, monkeyp
     assert not (out / 'AM20265-1.pdf').exists()
     # dry-run: nothing mailed, but PDFs still archived to Drive for inspection
     assert sent == []
-    assert uploads == [(str(out), '/Facturen/2026/5')]
+    assert uploads == [(str(out), '/Ledenfacturen')]
 
     with open(out / 'invoice_log.csv', newline='', encoding='utf-8') as f:
         rows = list(csv.DictReader(f))
@@ -93,7 +93,7 @@ def test_send_sends_only_to_active_members_and_archives(workspace, monkeypatch):
     attachment = next(p for p in sent[0].get_payload() if p.get_content_type() == 'application/pdf')
     assert attachment.get_filename() == 'AM20265-0.pdf'
 
-    assert uploads == [(str(out), '/Facturen/2026/5')]
+    assert uploads == [(str(out), '/Ledenfacturen')]
 
     with open(out / 'invoice_log.csv', newline='', encoding='utf-8') as f:
         rows = list(csv.DictReader(f))
@@ -107,9 +107,9 @@ def test_recipients_fetched_from_drive_when_no_local_file(workspace, monkeypatch
     monkeypatch.setenv('WORK_DIR', str(tmp_path / 'work'))
 
     def fake_download(remote_path, local_dir):
-        assert remote_path == '/Leden/leden.csv'
+        assert remote_path == "/Ledenadministratie.csv"
         local_dir.mkdir(parents=True, exist_ok=True)
-        target = local_dir / 'leden.csv'
+        target = local_dir / "Ledenadministratie.csv"
         target.write_text(MEMBERS_CSV, encoding='utf-8')
         return target
 

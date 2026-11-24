@@ -9,21 +9,28 @@ the attachment named after the invoice id. Fully automated via GitHub Actions
 
 **This repository is public: it never contains member data.** The members
 spreadsheet and all generated invoices live in Proton Drive and are only
-fetched/uploaded at runtime with the official `proton-drive` CLI.
+fetched/uploaded at runtime via rclone's `protondrive` backend.
 
 ## How it works
 
-1. Fetch the members CSV from Proton Drive (`drive.members_path` in `config.yaml`)
+1. Fetch the members CSV from Proton Drive (`drive.members_path` in `config.yaml`,
+   via rclone; the Proton Sheets file itself has no API — export it once to CSV:
+   File → Download → CSV, and keep that CSV in Drive)
 2. Render `templates/invoice.html` per active member to `<invoice_id>.pdf` (WeasyPrint)
 3. Send the PDF by SMTP (Proton Mail Bridge locally, or an SMTP submission
    token) with attachment name `<invoice_id>.pdf`
-4. Archive PDFs + `invoice_log.csv` back to Proton Drive (`drive.archive_root`)
+4. Archive PDFs + `invoice_log.csv` to the flat Proton Drive folder
+   `drive.archive_root` (`/Ledenfacturen`)
 
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/) (package manager)
-- The official [Proton Drive CLI](https://proton.me/drive/download) (`make install-cli`)
-- Docker, only for sending mail through Proton Mail Bridge (`make bridge-up`)
+- [rclone](https://rclone.org/) with the `protondrive` backend (`make install-rclone`)
+  for Proton Drive access (the official proton-drive CLI only supports browser
+  login, which cannot be automated headless)
+- Docker, only for sending mail through Proton Mail Bridge (`make bridge-up`).
+  **Bridge requires a paid Proton plan** — on the free plan login fails with
+  error 10004. An SMTP submission token also needs a paid plan + custom domain.
 - `config.yaml` (see the file for all options; SMTP credentials come from
   `SMTP_HOST`/`SMTP_PORT`/`SMTP_TLS`/`SMTP_USER`/`SMTP_PASSWORD` env vars —
   never commit them)
@@ -31,8 +38,8 @@ fetched/uploaded at runtime with the official `proton-drive` CLI.
 ## Installation
 
 ```shell
-make install        # system libs + uv sync
-make install-cli    # proton-drive CLI
+make install          # system libs + uv sync
+make install-rclone   # rclone binary
 ```
 
 ## Running
@@ -61,7 +68,11 @@ committed) — the workflow references them via `${{ secrets.* }}`:
 | `PROTON_USERNAME` / `PROTON_PASSWORD` | Proton account login (Drive CLI, Bridge) |
 | `PROTON_TOTP_SECRET` | TOTP 2FA seed — fully automatable: CI computes the current code with `oathtool` at runtime. Paste only the base32 `secret=` value from the otpauth:// URI (no spaces, uppercase); `oathtool --totp -b` assumes the RFC 6238 defaults SHA-1 / 6 digits / 30 s, which Proton uses — only override with `--digits`/`--time-step-size` if your URI says otherwise |
 | `PROTON_MAILBOX_PASSWORD` | only if the account uses two-password mode |
-| `GPG_PRIVATE_KEY` / `GPG_PASSPHRASE` / `GPG_KEY_ID` | headless `pass` credential store used by `proton-drive` |
+
+Proton Drive access uses rclone (`proton` remote, configured from
+`PROTON_USERNAME`/`PROTON_PASSWORD`/`PROTON_TOTP_SECRET` by
+`scripts/rclone-env.sh`); the session token is cached in
+`~/.config/rclone/rclone.conf`.
 
 Locally, put the same variables in a gitignored `.env` — the Makefile includes
 it automatically. GitHub Actions does **not** read `.env`; keep the two in sync.

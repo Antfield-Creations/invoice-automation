@@ -13,11 +13,14 @@ invoice:
 
 templates_dir: templates
 
-# Proton Drive locations (fetched/uploaded with the official proton-drive CLI).
-# Member data never enters this repository.
+# Proton Drive locations (accessed via rclone's protondrive backend; see
+# scripts/rclone-env.sh). Member data never enters this repository.
+# members_path: CSV export of the Proton Sheets file "Ledenadministratie"
+# (Proton Sheets has no API; export via File -> Download -> CSV in the web UI).
 drive:
-  members_path: /Leden/leden.csv
-  archive_root: /Facturen
+  members_path: /Ledenadministratie.csv
+  # Flat folder containing all invoices
+  archive_root: /Ledenfacturen
 
 recipients:
   # Values in the "Actief" column that mark a member as active

@@ -3,14 +3,15 @@
 
 UV ?= uv
 PY := $(UV) run python
-PROTON_DRIVE ?= proton-drive
-# Official CLI download page: https://proton.me/drive/download (CLI section)
-PROTON_DRIVE_URL ?= https://proton.me/download/drive/cli/linux/x64/proton-drive
+# rclone's protondrive backend is used for Proton Drive access: the official
+# proton-drive CLI only supports browser login, which cannot run headless.
+RCLONE ?= rclone
+RCLONE_URL ?= https://downloads.rclone.org/rclone-current-linux-amd64.zip
 
 WORK_DIR ?= .work
 OUT_DIR ?= out
-MEMBERS_REMOTE ?= /Leden/leden.csv
-ARCHIVE_REMOTE_ROOT ?= /Facturen
+MEMBERS_REMOTE ?= /Ledenadministratie.csv
+ARCHIVE_REMOTE_ROOT ?= /Ledenfacturen
 
 BRIDGE_IMAGE ?= ghcr.io/aarnaud/docker-protonmail-bridge:v3.27.1
 BRIDGE_CONTAINER ?= proton-bridge
@@ -25,7 +26,9 @@ YEAR_ARG = $(if $(YEAR),--year $(YEAR))
 MONTH_ARG = $(if $(MONTH),--month $(MONTH))
 MEMBER_ARG = $(if $(MEMBER),--member $(MEMBER))
 DRY_RUN_ARG = $(if $(filter 1 true,$(DRY_RUN)),--dry-run)
-COMMON_ENV = RECIPIENTS_FILE=$(WORK_DIR)/leden.csv
+COMMON_ENV = RECIPIENTS_FILE=$(WORK_DIR)/Ledenadministratie.csv
+# Export rclone protondrive credentials (from env or local .env) for drive targets
+RCLONE_ENV = source scripts/rclone-env.sh &&
 
 # Local Proton credentials live in a gitignored .env (never commit it).
 # In CI the same variables come from GitHub repository secrets instead.
@@ -33,7 +36,7 @@ COMMON_ENV = RECIPIENTS_FILE=$(WORK_DIR)/leden.csv
 export PROTON_USERNAME PROTON_PASSWORD PROTON_TOTP PROTON_TOTP_CODE PROTON_MAILBOX_PASSWORD
 export SMTP_HOST SMTP_PORT SMTP_TLS SMTP_USER SMTP_PASSWORD
 
-.PHONY: install install-system install-cli lint test coverage drive-login fetch-recipients generate send run archive bridge-login bridge-up bridge-creds check-no-pii clean
+.PHONY: install install-system install-rclone lint test coverage drive-login fetch-recipients generate send run archive bridge-login bridge-up bridge-creds check-no-pii clean
 
 install: install-system
 	$(UV) sync
@@ -43,9 +46,14 @@ install-system:
 	sudo apt-get update
 	sudo apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libharfbuzz-subset0
 
-install-cli:
-	curl -fsSL "$(PROTON_DRIVE_URL)" -o /usr/local/bin/$(PROTON_DRIVE)
-	sudo chmod +x /usr/local/bin/$(PROTON_DRIVE)
+install-rclone:
+	curl -fsSL "$(RCLONE_URL)" -o /tmp/rclone.zip
+	unzip -o -q /tmp/rclone.zip -d /tmp/rclone-extract
+	if sudo -n true 2>/dev/null; then \
+		sudo install -m 0755 /tmp/rclone-extract/rclone-*-linux-amd64/rclone /usr/local/bin/$(RCLONE); \
+	else \
+		mkdir -p $(HOME)/.local/bin && install -m 0755 /tmp/rclone-extract/rclone-*-linux-amd64/rclone $(HOME)/.local/bin/$(RCLONE); \
+	fi
 
 lint:
 	$(PY) -m ruff check src tests
@@ -56,30 +64,32 @@ test:
 coverage:
 	$(PY) -m pytest -q --cov=invoice_automation --cov-report=term-missing
 
-# Non-interactive login of the official Proton Drive CLI (headless servers
-# use the pass credential store; see PROTON_DRIVE_CREDENTIALS_STORE)
+# Verify the rclone protondrive session (username + password + TOTP secret;
+# the session token is persisted in ~/.config/rclone/rclone.conf)
 drive-login:
-	PROTON_DRIVE_CREDENTIALS_STORE=pass $(PROTON_DRIVE) auth login
+	@bash scripts/rclone-env.sh --check
 
 fetch-recipients:
-	$(PROTON_DRIVE) filesystem download $(MEMBERS_REMOTE) $(WORK_DIR)
+	$(RCLONE_ENV) $(RCLONE) copy "proton:$(MEMBERS_REMOTE)" $(WORK_DIR)
 
 # Render PDFs only (dry run: no mail is sent; PDFs still go to Drive for inspection)
 generate: fetch-recipients
-	DRY_RUN=1 $(COMMON_ENV) $(PY) src/main.py --out $(OUT_DIR) $(YEAR_ARG) $(MONTH_ARG) $(MEMBER_ARG)
+	$(RCLONE_ENV) DRY_RUN=1 $(COMMON_ENV) $(PY) src/main.py --out $(OUT_DIR) $(YEAR_ARG) $(MONTH_ARG) $(MEMBER_ARG)
 
 # Fetch recipients, generate PDFs, send mail, archive to Drive
 send: fetch-recipients
-	$(COMMON_ENV) $(PY) src/main.py --out $(OUT_DIR) $(YEAR_ARG) $(MONTH_ARG) $(MEMBER_ARG)
+	$(RCLONE_ENV) $(COMMON_ENV) $(PY) src/main.py --out $(OUT_DIR) $(YEAR_ARG) $(MONTH_ARG) $(MEMBER_ARG)
 
 # Full pipeline in one process (the CLI fetches recipients and archives itself)
 run:
-	$(PY) src/main.py --out $(OUT_DIR) $(YEAR_ARG) $(MONTH_ARG) $(MEMBER_ARG) $(DRY_RUN_ARG)
+	$(RCLONE_ENV) $(PY) src/main.py --out $(OUT_DIR) $(YEAR_ARG) $(MONTH_ARG) $(MEMBER_ARG) $(DRY_RUN_ARG)
 
 archive:
-	$(PROTON_DRIVE) filesystem upload $(OUT_DIR) $(ARCHIVE_REMOTE_ROOT)
+	$(RCLONE_ENV) $(RCLONE) copy $(OUT_DIR) "proton:$(ARCHIVE_REMOTE_ROOT)"
 
-# Proton Mail Bridge lifecycle (decided mail path). Login once via stdin
+# Proton Mail Bridge lifecycle (decided mail path). NOTE: Bridge requires a
+# PAID Proton plan — on the free plan login fails with error 10004.
+# Login once via stdin
 # (CI feeds credentials from secrets); afterwards the session persists
 # in the mounted volume and bridge-up just starts the container.
 # Prompts are fed in order: login, username, password, TOTP code (only when

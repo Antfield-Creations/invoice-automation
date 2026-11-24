@@ -12,29 +12,29 @@ class _Result:
         self.stderr = stderr
 
 
-def test_download_invokes_cli_and_returns_local_path(monkeypatch, tmp_path):
+def test_download_invokes_rclone_and_returns_local_path(monkeypatch, tmp_path):
     calls = []
     monkeypatch.setattr(
         subprocess, 'run',
         lambda args, **kw: calls.append(args) or _Result(),
     )
 
-    path = drive.download('/Leden/leden.csv', tmp_path / 'work')
+    path = drive.download('/Ledenadministratie.csv', tmp_path / 'work')
 
-    assert calls == [['proton-drive', 'filesystem', 'download', '/Leden/leden.csv', str(tmp_path / 'work')]]
-    assert path == tmp_path / 'work' / 'leden.csv'
+    assert calls == [['rclone', 'copy', 'proton:/Ledenadministratie.csv', str(tmp_path / 'work')]]
+    assert path == tmp_path / 'work' / 'Ledenadministratie.csv'
 
 
-def test_upload_invokes_cli(monkeypatch, tmp_path):
+def test_upload_invokes_rclone(monkeypatch, tmp_path):
     calls = []
     monkeypatch.setattr(
         subprocess, 'run',
         lambda args, **kw: calls.append(args) or _Result(),
     )
 
-    drive.upload(tmp_path / 'out', '/Facturen/2026/5')
+    drive.upload(tmp_path / 'out', '/Ledenfacturen')
 
-    assert calls == [['proton-drive', 'filesystem', 'upload', str(tmp_path / 'out'), '/Facturen/2026/5']]
+    assert calls == [['rclone', 'copy', str(tmp_path / 'out'), 'proton:/Ledenfacturen']]
 
 
 def test_cli_failure_raises_runtime_error(monkeypatch):
@@ -44,4 +44,4 @@ def test_cli_failure_raises_runtime_error(monkeypatch):
     )
 
     with pytest.raises(RuntimeError, match='not logged in'):
-        drive.download('/Leden/leden.csv', '/tmp/x')
+        drive.download('/Ledenadministratie.csv', '/tmp/x')

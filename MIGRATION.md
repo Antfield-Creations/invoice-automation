@@ -35,33 +35,23 @@ pulled into the CI runner at runtime, into a temp dir outside the checkout.
 - **C. Unofficial API clients** (e.g. PyPI `proton-mail-api`) — not
   recommended: unofficial, breaks with 2FA, ToS risk.
 
-**Proton Drive (files, incl. the members spreadsheet)** — this is the API path:
+**Proton Drive (files, incl. the members spreadsheet)** — verified findings:
 
-- **Official Proton Drive CLI** (`proton-drive`, released June 2026, v0.9.x;
-  binary from `proton.me/download/drive/cli`, source
-  `github.com/ProtonDriveApps/sdk` → `cli/README.md`). Built for exactly this:
-  "Run Drive operations from any shell, container, or CI runner with JSON
-  output and predictable exit codes." Commands: `proton-drive auth login`,
-  `proton-drive filesystem list|upload|download <cloud-path> [local-path]`,
-  `proton-drive sharing ...`, `--json` everywhere.
-- **Headless auth**: browser login by default, but on servers
-  `PROTON_DRIVE_CREDENTIALS_STORE=pass` (passwordstore + non-interactively
-  unlocked GPG key) stores the session; the session/pass store can be cached
-  between runs with `actions/cache`. There are no Drive API keys/PATs (only
-  Proton Pass CLI has those) — auth is session-based via username + password
-  (+ TOTP, computable in CI from a `PROTON_TOTP_SECRET` secret with
-  `oathtool`). Note: an open SDK issue reports incomplete 2FA support in the
-  raw SDK, so verify the CLI login path with TOTP first during implementation.
-  Decision: **official `proton-drive` CLI only** — no rclone or other
-  third-party clients.
-- **Proton Sheets has no API yet** (automation requests are still open
-  threads) — a Sheets file cannot be *queried* via API, and CSV/TSV/XLSX
-  export exists only in the UI (File → Download), not via the CLI. Decision:
-  members keep editing the spreadsheet in **Proton Sheets**; the workflow
-  downloads the file from Drive with `proton-drive filesystem download` and
-  extracts the data from it. During implementation, verify what format the CLI
-  yields for a Sheets file — if it is not directly parseable, fall back to a
-  **CSV export uploaded to Drive** (`/Leden/leden.csv`) as the machine-readable
+- **Official Proton Drive CLI** (`proton-drive`, v0.9.0, binary from
+  `proton.me/download/drive/cli/<ver>/linux-x64/proton-drive`) is **browser
+  login only** (`auth login` opens a browser/device flow) — verified locally:
+  it cannot be automated headless. Not usable for CI.
+- **rclone's official `protondrive` backend works headless** — verified locally:
+  config via `RCLONE_CONFIG_PROTON_TYPE=protondrive`, `..._USERNAME`,
+  `..._PASSWORD` (obscured), `..._OTP_SECRET_KEY` (the TOTP seed; rclone
+  computes 2FA codes itself). Session token persists in
+  `~/.config/rclone/rclone.conf` (cacheable in CI). Decision: **use rclone for
+  Drive access** (`drive.py`, `scripts/rclone-env.sh`).
+- **Proton Sheets has no API** — a native Sheets file downloads as a 0-byte
+  placeholder via API/rclone (verified). CSV/TSV/XLSX export exists only in
+  the web UI (File → Download). Decision: members edit the **Proton Sheets**
+  file; a **CSV export of it lives in Drive** (`/Ledenadministratie.csv`) as the
+  machine-readable copy the pipeline downloads. Re-export after member changes.
   copy the workflow reads.
 
 ## 3. Target architecture
@@ -72,7 +62,7 @@ config.yaml                # sender, invoice id prefix, Drive paths, defaults
 pyproject.toml + uv.lock   # dependencies via uv (replaces Pipfile/pipenv)
 src/invoice_automation/
   config.py                # load config + env overrides
-  drive.py                 # proton-drive CLI wrapper: login, download, upload
+  drive.py                 # rclone protondrive wrapper: download, upload
   recipients.py            # parse members CSV from a temp path (never the repo)
   render.py                # Jinja2 -> HTML -> PDF (WeasyPrint)
   mail.py                  # MIME message, attachment "<invoice_id>.pdf", send via SMTP
@@ -84,10 +74,10 @@ Makefile                   # every command the workflow runs
 Data flow (nothing personal ever enters the repo):
 
 ```
-Proton Drive /Leden/leden.csv  --(proton-drive filesystem download)-->  $RUNNER_TEMP/
-$RUNNER_TEMP/leden.csv + template --> PDFs in $RUNNER_TEMP/invoices/<id>.pdf
+Proton Drive /Ledenadministratie.csv  --(rclone copy)-->  $RUNNER_TEMP/
+$RUNNER_TEMP/Ledenadministratie.csv + template --> PDFs in $RUNNER_TEMP/invoices/<id>.pdf
 PDFs --(SMTP, attachment "<invoice_id>.pdf")--> member
-PDFs + invoice_log.csv --(proton-drive filesystem upload)--> Proton Drive /Facturen/<year>/<month>/
+PDFs + invoice_log.csv --(rclone copy)--> Proton Drive /Ledenfacturen/ (flat folder)
 ```
 
 Kept from the old script: invoices are issued for *next* month, `year`/`month`
@@ -103,7 +93,7 @@ working tree) contains recipient/invoice data files. Downloads go to
 ## 4. Repo refactor
 
 - Replace the Google Sheet with a **CSV in Proton Drive**, fetched at runtime
-  by `drive.py` (official proton-drive CLI). Columns: Naam,
+  by `drive.py` (rclone protondrive). Columns: Naam,
   E-mailadres, Adres, Postcode, Woonplaats, Actief.
 - Replace the Google Doc template with `templates/invoice.html` (Jinja2,
   placeholders `{{recipient_name}}`, `{{address}}`, `{{postcode}}`, `{{city}}`,
@@ -111,7 +101,7 @@ working tree) contains recipient/invoice data files. Downloads go to
   WeasyPrint (HTML/CSS keeps the invoice easy to restyle; system libs via
   Makefile).
 - Archive: generated PDFs and `invoice_log.csv` are **uploaded to Proton Drive**
-  (`/Facturen/<year>/<month>/`), not committed; workflow artifacts are used only
+  (`/Ledenfacturen/`), not committed; workflow artifacts are used only
   as a non-PII debug aid (logs without addresses, or PDFs only on private
   forks). The old `invoice_log` sheet maps to the CSV log in Drive.
 - Dependencies: move from pipenv to **uv** — `pyproject.toml` + `uv.lock`,
@@ -129,13 +119,13 @@ working tree) contains recipient/invoice data files. Downloads go to
 
 | Target                                                       | Purpose                                                                                      |
 |--------------------------------------------------------------|----------------------------------------------------------------------------------------------|
-| `make install`                                               | system libs (WeasyPrint/pango) + `uv sync` + install `proton-drive` CLI                      |
+| `make install`                                               | system libs (WeasyPrint/pango) + `uv sync` + install rclone (`make install-rclone`)                      |
 | `make lint` / `make test`                                    | ruff + pytest + pytest-cov (`make coverage`)                                                                                |
-| `make drive-login`                                           | non-interactive `proton-drive auth login` from secrets (pass store in `$RUNNER_TEMP`)        |
-| `make fetch-recipients`                                      | download `/Leden/leden.csv` to `$RUNNER_TEMP`                                                |
+| `make drive-login`                                           | verify rclone protondrive session from secrets (`scripts/rclone-env.sh --check`)        |
+| `make fetch-recipients`                                      | download `/Ledenadministratie.csv` to `$RUNNER_TEMP`                                                |
 | `make generate`                                              | render all PDFs named `<invoice_id>.pdf` into `$RUNNER_TEMP/invoices/`                       |
 | `make send`                                                  | send each PDF by SMTP, attachment named `<invoice_id>.pdf`                                   |
-| `make archive`                                               | upload PDFs + `invoice_log.csv` to Proton Drive `/Facturen/<year>/<month>/`                  |
+| `make archive`                                               | upload PDFs + `invoice_log.csv` to Proton Drive `/Ledenfacturen/`                  |
 | `make run`                                                   | fetch + generate + send + archive (honors `YEAR=`, `MONTH=`, `DRY_RUN=1`)                    |
 | `make bridge-login` / `make bridge-up` / `make bridge-creds` | Docker lifecycle for Proton Mail Bridge (decided mail path) — wrapped so it runs locally too |
 | `make check-no-pii`                                          | fail if repo tracks/contains recipient or invoice data files                                 |
@@ -179,8 +169,9 @@ Two workflows, deliberately separated:
    TOTP 2FA — it stays fully automated because the workflow computes the code
    from `PROTON_TOTP_SECRET` with `oathtool` (only hardware keys cannot be
    automated); upload the members spreadsheet to a Drive folder (e.g. `/Leden/`); create
-   the `/Facturen/` archive folder; set up headless Proton Mail Bridge (the
-   decided mail path); verify `proton-drive auth login` works headless; store
+   the `/Ledenfacturen/` archive folder; set up headless Proton Mail Bridge
+   (the decided mail path — requires a PAID plan, verified: free plan fails
+   with auth error 10004); verify rclone Drive login works headless; store
    everything as GitHub secrets.
 3. **Refactor the repo** on this `proton` branch: new package, template,
    Makefile, tests; delete Google-specific modules; harden `.gitignore`.
@@ -188,7 +179,7 @@ Two workflows, deliberately separated:
    `year`/`month` set to a past month; inspect PDFs in Drive/artifacts.
 5. **First real send** (scheduled, or manual dispatch with `dry_run=false`);
    verify members received mail with attachment e.g. `AM2026-5-3.pdf`, and that
-   PDFs + log landed in `/Facturen/<year>/<month>/` in Drive.
+   PDFs + log landed in `/Ledenfacturen/` in Drive.
 6. **Decommission Google**: revoke OAuth client + tokens, delete local
    `credentials.zip`, remove Drive/Sheets API access, archive the old sheet.
 7. **Cleanup**: remove legacy files listed in section 4, update README.
@@ -196,17 +187,22 @@ Two workflows, deliberately separated:
 ## 8. Decisions
 
 1. **Mail: Proton Mail Bridge in Docker** (option B), the straightforward path
-   for @proton.me. All Docker complexity is wrapped in the `make bridge-*`
+   for @proton.me — but **verified: Bridge requires a paid Proton plan** (free
+   plan fails with auth error 10004 "upgrade to a paid plan"; SMTP tokens also
+   need paid + custom domain). The account must be upgraded before automated
+   sending works. All Docker complexity is wrapped in the `make bridge-*`
    targets, which run identically locally and in CI — nobody after us has to
    touch Docker directly, they just run `make run`. If a custom domain is ever
-   added to the account, switching to an SMTP submission token (option A)
-   removes the container entirely; `mail.py` already speaks plain SMTP from
-   env vars, so that is a config change, not a code change.
-2. **Drive: official `proton-drive` CLI only** — no rclone, no unofficial
-   clients.
-3. **Members spreadsheet stays in Proton Sheets.** The workflow downloads the
-   file from Drive with the CLI and extracts the data from it; if the
-   downloaded format turns out not to be parseable, fall back to a CSV export
-   in Drive as the machine-readable copy. No member data in the repo, ever.
+   added, switching to an SMTP submission token (option A) removes the
+   container entirely; `mail.py` already speaks plain SMTP from env vars, so
+   that is a config change, not a code change.
+2. **Drive: rclone `protondrive` backend** (verified headless with TOTP). The
+   official `proton-drive` CLI is browser-login-only in v0.9.0 and cannot be
+   automated in CI.
+3. **Members spreadsheet stays in Proton Sheets** (`/Ledenadministratie`), with
+   a **CSV export in Drive** (`/Ledenadministratie.csv`) as the machine-readable
+   copy the pipeline downloads — verified that a native Sheets file downloads
+   as a 0-byte placeholder via API/rclone, and export exists only in the web
+   UI. Re-export the CSV after member changes. No member data in the repo, ever.
 4. **One-off buffer invoice: dropped.** `buffer-invoice.py` is deleted with no
    replacement.

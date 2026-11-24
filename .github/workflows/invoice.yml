@@ -41,11 +41,19 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install dependencies and Proton Drive CLI
+      - name: Install dependencies and rclone
         run: |
           make install-system
-          make install-cli
+          make install-rclone
           uv sync
+
+      # rclone persists the Proton Drive session token in rclone.conf;
+      # caching it means the TOTP login only has to happen once.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.config/rclone/rclone.conf
+          key: rclone-proton-${{ github.repository }}
+          restore-keys: rclone-proton-
 
       # The Bridge session is persisted in .bridge-data; caching it means
       # bridge-login only has to run once (credentials fed from secrets).
@@ -54,17 +62,6 @@ jobs:
           path: .bridge-data
           key: proton-bridge-${{ github.repository }}
           restore-keys: proton-bridge-
-
-      - name: Set up headless credential store for proton-drive
-        env:
-          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
-          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
-          GPG_KEY_ID: ${{ secrets.GPG_KEY_ID }}
-        run: |
-          echo "$GPG_PRIVATE_KEY" | gpg --batch --import
-          echo "$GPG_PASSPHRASE" | gpg --batch --pinentry-mode loopback --passphrase-fd 0 --export-secret-keys "$GPG_KEY_ID" > /dev/null
-          sudo apt-get install -y pass
-          pass init "$GPG_KEY_ID"
 
       # TOTP 2FA is fully automatable: compute the current 30-second code from
       # the shared secret at runtime. Skipped when PROTON_TOTP_SECRET is unset.
@@ -77,14 +74,15 @@ jobs:
             echo "PROTON_TOTP_CODE=$(oathtool --totp -b "$PROTON_TOTP_SECRET")" >> "$GITHUB_ENV"
           fi
 
-      - name: Proton Drive login
+      - name: Proton Drive login (rclone)
         run: make drive-login
         env:
-          PROTON_DRIVE_CREDENTIALS_STORE: pass
           PROTON_USERNAME: ${{ secrets.PROTON_USERNAME }}
           PROTON_PASSWORD: ${{ secrets.PROTON_PASSWORD }}
-          # PROTON_TOTP_CODE arrives via GITHUB_ENV from the step above
+          PROTON_TOTP_SECRET: ${{ secrets.PROTON_TOTP_SECRET }}
 
+      # NOTE: Proton Mail Bridge requires a PAID Proton plan (free plan fails
+      # with auth error 10004 "upgrade to a paid plan").
       - name: Start Proton Mail Bridge
         run: |
           make bridge-login
@@ -108,4 +106,4 @@ jobs:
 
       # NOTE: never upload invoice_log.csv or PDFs as artifacts - this repo is
       # public and those files contain member data. Inspect them in Proton
-      # Drive under /Facturen/<year>/<month>/ instead.
+      # Drive under /Ledenfacturen/ instead.
