@@ -27,6 +27,12 @@ MEMBER_ARG = $(if $(MEMBER),--member $(MEMBER))
 DRY_RUN_ARG = $(if $(filter 1 true,$(DRY_RUN)),--dry-run)
 COMMON_ENV = RECIPIENTS_FILE=$(WORK_DIR)/leden.csv
 
+# Local Proton credentials live in a gitignored .env (never commit it).
+# In CI the same variables come from GitHub repository secrets instead.
+-include .env
+export PROTON_USERNAME PROTON_PASSWORD PROTON_TOTP PROTON_MAILBOX_PASSWORD
+export SMTP_HOST SMTP_PORT SMTP_TLS SMTP_USER SMTP_PASSWORD
+
 .PHONY: install install-system install-cli lint test coverage drive-login fetch-recipients generate send run archive bridge-login bridge-up bridge-creds check-no-pii clean
 
 install: install-system
