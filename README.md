@@ -59,7 +59,7 @@ committed) — the workflow references them via `${{ secrets.* }}`:
 | Secret | Purpose |
 |---|---|
 | `PROTON_USERNAME` / `PROTON_PASSWORD` | Proton account login (Drive CLI, Bridge) |
-| `PROTON_TOTP_SECRET` | TOTP 2FA seed — fully automatable: CI computes the current code with `oathtool` at runtime |
+| `PROTON_TOTP_SECRET` | TOTP 2FA seed — fully automatable: CI computes the current code with `oathtool` at runtime. Paste only the base32 `secret=` value from the otpauth:// URI (no spaces, uppercase); `oathtool --totp -b` assumes the RFC 6238 defaults SHA-1 / 6 digits / 30 s, which Proton uses — only override with `--digits`/`--time-step-size` if your URI says otherwise |
 | `PROTON_MAILBOX_PASSWORD` | only if the account uses two-password mode |
 | `GPG_PRIVATE_KEY` / `GPG_PASSPHRASE` / `GPG_KEY_ID` | headless `pass` credential store used by `proton-drive` |
 
