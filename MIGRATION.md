@@ -175,7 +175,8 @@ Two workflows, deliberately separated:
 
 1. **Export data**: export the Google Sheet (CSV/XLSX) for import into Proton
    Sheets; recreate the invoice layout as `templates/invoice.html`.
-2. **Proton setup**: confirm `ateliermiereveld@proton.me`; enable 2FA (TOTP);
+2. **Proton setup**: confirm `ateliermiereveld@proton.me`; 2FA is deliberately
+   **not** enabled (decision: fully automated login with a strong password);
    upload the members spreadsheet to a Drive folder (e.g. `/Leden/`); create
    the `/Facturen/` archive folder; set up headless Proton Mail Bridge (the
    decided mail path); verify `proton-drive auth login` works headless; store

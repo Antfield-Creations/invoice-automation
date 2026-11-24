@@ -72,6 +72,7 @@ jobs:
           PROTON_DRIVE_CREDENTIALS_STORE: pass
           PROTON_USERNAME: ${{ secrets.PROTON_USERNAME }}
           PROTON_PASSWORD: ${{ secrets.PROTON_PASSWORD }}
+          # empty when the secret is unset (account has no 2FA, by decision)
           PROTON_TOTP: ${{ secrets.PROTON_TOTP_SECRET }}
 
       - name: Start Proton Mail Bridge

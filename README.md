@@ -59,17 +59,19 @@ committed) — the workflow references them via `${{ secrets.* }}`:
 | Secret | Purpose |
 |---|---|
 | `PROTON_USERNAME` / `PROTON_PASSWORD` | Proton account login (Drive CLI, Bridge) |
-| `PROTON_TOTP_SECRET` | 2FA: TOTP code computed with `oathtool` when 2FA is enabled |
+| `PROTON_TOTP_SECRET` | optional — only needed if 2FA gets enabled later (currently off; TOTP computed with `oathtool`) |
 | `PROTON_MAILBOX_PASSWORD` | only if the account uses two-password mode |
 | `GPG_PRIVATE_KEY` / `GPG_PASSPHRASE` / `GPG_KEY_ID` | headless `pass` credential store used by `proton-drive` |
 
 Locally, put the same variables in a gitignored `.env` — the Makefile includes
 it automatically. GitHub Actions does **not** read `.env`; keep the two in sync.
 
-Keep 2FA enabled on the account: then the password secret alone is not enough
-to log in. If a custom domain is ever added to the account, an SMTP submission
-token (`SMTP_USER`/`SMTP_PASSWORD`) can replace the account password for
-sending entirely — revocable and scoped to mail only.
+MFA is deliberately **off** to keep login fully automated; the trade-off is that
+a leaked `PROTON_PASSWORD` secret alone grants full account access — keep repo
+secret access tight and rotate the password on any suspicion. If a custom
+domain is ever added to the account, an SMTP submission token
+(`SMTP_USER`/`SMTP_PASSWORD`) can replace the account password for sending
+entirely — revocable and scoped to mail only.
 
 ## Testing
 
