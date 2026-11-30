@@ -19,10 +19,10 @@ def test_download_invokes_rclone_and_returns_local_path(monkeypatch, tmp_path):
         lambda args, **kw: calls.append(args) or _Result(),
     )
 
-    path = drive.download('/Ledenadministratie.csv', tmp_path / 'work')
+    path = drive.download('/Ledenadministratie.ods', tmp_path / 'work')
 
-    assert calls == [['rclone', 'copy', 'proton:/Ledenadministratie.csv', str(tmp_path / 'work')]]
-    assert path == tmp_path / 'work' / 'Ledenadministratie.csv'
+    assert calls == [['rclone', 'copy', 'proton:/Ledenadministratie.ods', str(tmp_path / 'work')]]
+    assert path == tmp_path / 'work' / 'Ledenadministratie.ods'
 
 
 def test_upload_invokes_rclone(monkeypatch, tmp_path):
@@ -44,4 +44,4 @@ def test_cli_failure_raises_runtime_error(monkeypatch):
     )
 
     with pytest.raises(RuntimeError, match='not logged in'):
-        drive.download('/Ledenadministratie.csv', '/tmp/x')
+        drive.download('/Ledenadministratie.ods', '/tmp/x')

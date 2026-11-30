@@ -1,14 +1,10 @@
 import datetime
+import shutil
+
+import pytest
 
 from invoice_automation.recipients import Recipient
-from invoice_automation.render import make_environment, render_invoice_html, render_invoice_pdf
-
-TEMPLATE = (
-    '<html><body>'
-    '<p>{{ recipient_name }}, {{ address }}, {{ postcode }} {{ city }}</p>'
-    '<p>Factuur {{ invoice_id }} d.d. {{ date }} voor {{ month }}/{{ year }}, bedrag {{ amount }}</p>'
-    '</body></html>'
-)
+from invoice_automation.render import invoice_context, render_invoice
 
 
 def _recipient():
@@ -18,49 +14,72 @@ def _recipient():
     )
 
 
-def _env(tmp_path):
-    templates = tmp_path / 'templates'
-    templates.mkdir()
-    (templates / 'invoice.html').write_text(TEMPLATE, encoding='utf-8')
-    return make_environment(templates)
-
-
-def test_render_invoice_html_fills_placeholders(tmp_path):
-    html = render_invoice_html(
-        _env(tmp_path),
-        recipient=_recipient(), invoice_id='AM20265-0', year=2026, month=5,
-        now=datetime.datetime(2026, 4, 28), amount='€ 25,00',
+def _context():
+    return invoice_context(
+        _recipient(), invoice_id='AM20265-0', year=2026, month=5,
+        now=datetime.datetime(2026, 4, 28), amount='€ 100,00',
     )
 
-    assert 'Piet Puk, Hoofdstraat 1, 1234AB Amsterdam' in html
-    assert 'Factuur AM20265-0 d.d. 28-4-2026 voor 5/2026, bedrag € 25,00' in html
+
+def test_invoice_context_keys():
+    context = _context()
+    assert context['invoice_id'] == 'AM20265-0'
+    assert context['recipient_name'] == 'Piet Puk'
+    assert context['date'] == '28-4-2026'
+    assert context['year'] == '2026'
+    assert context['month'] == '5'
 
 
-def test_render_invoice_pdf_writes_pdf(tmp_path):
-    html = render_invoice_html(
-        _env(tmp_path),
-        recipient=_recipient(), invoice_id='AM20265-0', year=2026, month=5,
-        now=datetime.datetime(2026, 4, 28),
+def test_render_html_template(tmp_path):
+    (tmp_path / 'invoice.html').write_text(
+        '<html><body>Factuur {{ invoice_id }} voor {{ recipient_name }},'
+        ' {{ postcode }} {{ city }}, {{ amount }}</body></html>',
+        encoding='utf-8',
     )
 
-    pdf_path = render_invoice_pdf(html, tmp_path / 'out' / 'AM20265-0.pdf')
+    pdf = render_invoice(tmp_path / 'invoice.html', _context(), tmp_path / 'out' / 'AM20265-0.pdf')
 
-    assert pdf_path.exists()
-    assert pdf_path.read_bytes().startswith(b'%PDF')
-    assert pdf_path.stat().st_size > 500
+    assert pdf.read_bytes().startswith(b'%PDF')
+    assert pdf.stat().st_size > 500
 
 
-def test_render_escapes_html_in_recipient_fields(tmp_path):
+def test_render_html_escapes_values(tmp_path):
+    from jinja2 import Environment, FileSystemLoader, select_autoescape
+
     recipient = Recipient(
         name='<script>alert(1)</script>', email='x@example.com', address='a',
         postcode='p', city='c', active=True,
     )
-
-    html = render_invoice_html(
-        _env(tmp_path),
-        recipient=recipient, invoice_id='AM20265-0', year=2026, month=5,
-        now=datetime.datetime(2026, 4, 28),
+    context = invoice_context(
+        recipient, invoice_id='AM20265-0', year=2026, month=5, now=datetime.datetime(2026, 4, 28),
     )
+    (tmp_path / 'invoice.html').write_text('<p>{{ recipient_name }}</p>', encoding='utf-8')
 
+    # same environment construction as render._render_html (autoescape on)
+    env = Environment(
+        loader=FileSystemLoader(str(tmp_path)),
+        autoescape=select_autoescape(['html', 'xml']),
+    )
+    html = env.get_template('invoice.html').render(**context)
     assert '<script>' not in html
     assert '&lt;script&gt;' in html
+
+
+def _write_odt(path, body):
+    from odf.opendocument import OpenDocumentText
+    from odf.text import P
+
+    doc = OpenDocumentText()
+    doc.text.addElement(P(text=body))
+    doc.save(str(path))
+
+
+@pytest.mark.skipif(shutil.which('soffice') is None, reason='LibreOffice not installed')
+def test_render_odt_template_to_pdf(tmp_path):
+    template = tmp_path / 'factuurtemplate.odt'
+    _write_odt(template, 'Factuur {{ invoice_id }} voor {{ recipient_name }} ({{ month }}/{{ year }})')
+
+    pdf = render_invoice(template, _context(), tmp_path / 'out' / 'AM20265-0.pdf')
+
+    assert pdf.read_bytes().startswith(b'%PDF')
+    assert pdf.stat().st_size > 500

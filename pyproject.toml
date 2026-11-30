@@ -10,7 +10,8 @@ description = "Automate the boring stuff: monthly recurring invoices for Atelier
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "jinja2",      # renders templates/invoice.html with recipient/invoice data (src/invoice_automation/render.py)
+    "jinja2",      # renders HTML invoice templates with recipient/invoice data (src/invoice_automation/render.py)
+    "odfpy",       # reads the members spreadsheet .ods export (src/invoice_automation/recipients.py)
     "pyyaml",      # loads config.yaml (src/invoice_automation/config.py)
     "weasyprint",  # HTML -> PDF invoice rendering (src/invoice_automation/render.py); needs system pango libs, see `make install-system`
 ]

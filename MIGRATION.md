@@ -50,7 +50,7 @@ pulled into the CI runner at runtime, into a temp dir outside the checkout.
 - **Proton Sheets has no API** — a native Sheets file downloads as a 0-byte
   placeholder via API/rclone (verified). CSV/TSV/XLSX export exists only in
   the web UI (File → Download). Decision: members edit the **Proton Sheets**
-  file; a **CSV export of it lives in Drive** (`/Ledenadministratie.csv`) as the
+  file; an **ODS export of it lives in Drive** (`/Ledenadministratie.ods`) as the
   machine-readable copy the pipeline downloads. Re-export after member changes.
   copy the workflow reads.
 
@@ -74,8 +74,8 @@ Makefile                   # every command the workflow runs
 Data flow (nothing personal ever enters the repo):
 
 ```
-Proton Drive /Ledenadministratie.csv  --(rclone copy)-->  $RUNNER_TEMP/
-$RUNNER_TEMP/Ledenadministratie.csv + template --> PDFs in $RUNNER_TEMP/invoices/<id>.pdf
+Proton Drive /Ledenadministratie.ods  --(rclone copy)-->  $RUNNER_TEMP/
+$RUNNER_TEMP/Ledenadministratie.ods + template --> PDFs in $RUNNER_TEMP/invoices/<id>.pdf
 PDFs --(SMTP, attachment "<invoice_id>.pdf")--> member
 PDFs + invoice_log.csv --(rclone copy)--> Proton Drive /Ledenfacturen/ (flat folder)
 ```
@@ -92,7 +92,7 @@ working tree) contains recipient/invoice data files. Downloads go to
 
 ## 4. Repo refactor
 
-- Replace the Google Sheet with a **CSV in Proton Drive**, fetched at runtime
+- Replace the Google Sheet with an **ODS export in Proton Drive**, fetched at runtime
   by `drive.py` (rclone protondrive). Columns: Naam,
   E-mailadres, Adres, Postcode, Woonplaats, Actief.
 - Replace the Google Doc template with `templates/invoice.html` (Jinja2,
@@ -122,7 +122,7 @@ working tree) contains recipient/invoice data files. Downloads go to
 | `make install`                                               | system libs (WeasyPrint/pango) + `uv sync` + install rclone (`make install-rclone`)                      |
 | `make lint` / `make test`                                    | ruff + pytest + pytest-cov (`make coverage`)                                                                                |
 | `make drive-login`                                           | verify rclone protondrive session from secrets (`scripts/rclone-env.sh --check`)        |
-| `make fetch-recipients`                                      | download `/Ledenadministratie.csv` to `$RUNNER_TEMP`                                                |
+| `make fetch-recipients`                                      | download `/Ledenadministratie.ods` to `$RUNNER_TEMP`                                                |
 | `make generate`                                              | render all PDFs named `<invoice_id>.pdf` into `$RUNNER_TEMP/invoices/`                       |
 | `make send`                                                  | send each PDF by SMTP, attachment named `<invoice_id>.pdf`                                   |
 | `make archive`                                               | upload PDFs + `invoice_log.csv` to Proton Drive `/Ledenfacturen/`                  |
@@ -200,7 +200,7 @@ Two workflows, deliberately separated:
    official `proton-drive` CLI is browser-login-only in v0.9.0 and cannot be
    automated in CI.
 3. **Members spreadsheet stays in Proton Sheets** (`/Ledenadministratie`), with
-   a **CSV export in Drive** (`/Ledenadministratie.csv`) as the machine-readable
+   an **ODS export in Drive** (`/Ledenadministratie.ods`) as the machine-readable
    copy the pipeline downloads — verified that a native Sheets file downloads
    as a 0-byte placeholder via API/rclone, and export exists only in the web
    UI. Re-export the CSV after member changes. No member data in the repo, ever.

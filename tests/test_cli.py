@@ -11,12 +11,14 @@ sender:
   email: ateliermiereveld@proton.me
 invoice:
   id_prefix: AM
+  template: invoice.html
   amount: "EUR 25,00"
   year:
   month:
 templates_dir: {templates}
 drive:
-  members_path: /Ledenadministratie.csv
+  members_path: /Ledenadministratie.ods
+  template_path: /factuurtemplate.odt
   archive_root: /Ledenfacturen
 recipients:
   active_values: [Ja]
@@ -30,6 +32,12 @@ MEMBERS_CSV = (
     'Piet Puk,piet@example.com,Hoofdstraat 1,1234AB,Amsterdam,Ja\n'
     'Klaas Klaassen,klaas@example.com,Keukenweg 2,5678CD,Rotterdam,Nee\n'
 )
+
+MEMBERS_ROWS = [
+    ['Naam', 'E-mailadres', 'Adres', 'Postcode', 'Woonplaats', 'Actief'],
+    ['Piet Puk', 'piet@example.com', 'Hoofdstraat 1', '1234AB', 'Amsterdam', 'Ja'],
+    ['Klaas Klaassen', 'klaas@example.com', 'Keukenweg 2', '5678CD', 'Rotterdam', 'Nee'],
+]
 
 TEMPLATE = '<html><body>Factuur {{ invoice_id }} voor {{ recipient_name }} ({{ month }}/{{ year }})</body></html>'
 
@@ -107,10 +115,11 @@ def test_recipients_fetched_from_drive_when_no_local_file(workspace, monkeypatch
     monkeypatch.setenv('WORK_DIR', str(tmp_path / 'work'))
 
     def fake_download(remote_path, local_dir):
-        assert remote_path == "/Ledenadministratie.csv"
+        assert remote_path == "/Ledenadministratie.ods"
         local_dir.mkdir(parents=True, exist_ok=True)
-        target = local_dir / "Ledenadministratie.csv"
-        target.write_text(MEMBERS_CSV, encoding='utf-8')
+        target = local_dir / "Ledenadministratie.ods"
+        from test_recipients import _write_ods
+        _write_ods(target, MEMBERS_ROWS)
         return target
 
     monkeypatch.setattr(drive, 'download', fake_download)
@@ -215,6 +224,38 @@ def test_unknown_member_returns_error(workspace, monkeypatch, tmp_path):
 
     assert rc == 1
     assert not list(out.glob('*.pdf'))
+
+
+def test_resolve_template_uses_local_then_drive_fallback(workspace, monkeypatch, tmp_path):
+    import argparse
+
+    from invoice_automation.config import load_config
+
+    _, config_path, _, templates = workspace
+    config = load_config(str(config_path))
+    args = argparse.Namespace(templates=None)
+
+    # local template exists -> used directly
+    assert cli._resolve_template(args, config) == templates / 'invoice.html'
+
+    # explicit --templates dir wins
+    args2 = argparse.Namespace(templates=str(tmp_path / 'other'))
+    assert cli._resolve_template(args2, config) == tmp_path / 'other' / 'invoice.html'
+
+    # no local template -> fetched from the configured Drive path
+    (templates / 'invoice.html').unlink()
+    config['templates_dir'] = str(templates)
+    fetched = {}
+    def fake_download(remote_path, local_dir):
+        fetched['remote'] = remote_path
+        local_dir.mkdir(parents=True, exist_ok=True)
+        return local_dir / 'factuurtemplate.odt'
+    monkeypatch.setattr(drive, 'download', fake_download)
+    monkeypatch.setenv('WORK_DIR', str(tmp_path / 'work'))
+
+    path = cli._resolve_template(args, config)
+    assert fetched['remote'] == '/factuurtemplate.odt'
+    assert path == tmp_path / 'work' / 'factuurtemplate.odt'
 
 
 def test_resolve_period_config_overrides_system_time_and_args_win():

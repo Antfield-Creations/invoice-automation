@@ -13,10 +13,12 @@ fetched/uploaded at runtime via rclone's `protondrive` backend.
 
 ## How it works
 
-1. Fetch the members CSV from Proton Drive (`drive.members_path` in `config.yaml`,
-   via rclone; the Proton Sheets file itself has no API — export it once to CSV:
-   File → Download → CSV, and keep that CSV in Drive)
-2. Render `templates/invoice.html` per active member to `<invoice_id>.pdf` (WeasyPrint)
+1. Fetch the members spreadsheet (`/Ledenadministratie.ods`, an export of the
+   Proton Sheets file — Sheets itself has no API) from Proton Drive via rclone
+   (`drive.members_path` in `config.yaml`)
+2. Fill the `{{...}}` placeholders in the invoice template
+   (`factuurtemplate.odt` from Drive, or `templates/invoice.html`) per active
+   member and render to `<invoice_id>.pdf` (ODT via LibreOffice, HTML via WeasyPrint)
 3. Send the PDF by SMTP (Proton Mail Bridge locally, or an SMTP submission
    token) with attachment name `<invoice_id>.pdf`
 4. Archive PDFs + `invoice_log.csv` to the flat Proton Drive folder
@@ -26,8 +28,12 @@ fetched/uploaded at runtime via rclone's `protondrive` backend.
 
 - [uv](https://docs.astral.sh/uv/) (package manager)
 - [rclone](https://rclone.org/) with the `protondrive` backend (`make install-rclone`)
-  for Proton Drive access (the official proton-drive CLI only supports browser
-  login, which cannot be automated headless)
+  for Proton Drive downloads (the official proton-drive CLI only supports browser
+  login, which cannot be automated headless). NOTE: rclone uploads to Proton
+  Drive currently fail server-side (error 200501, known since Sept 2025) — for
+  uploads use the official CLI with a cached session (see MIGRATION.md).
+- LibreOffice (`make install-system` installs `libreoffice-writer`) to render
+  the `.odt` invoice template to PDF
 - Docker, only for sending mail through Proton Mail Bridge (`make bridge-up`).
   **Bridge requires a paid Proton plan** — on the free plan login fails with
   error 10004. An SMTP submission token also needs a paid plan + custom domain.
@@ -101,10 +107,10 @@ src/
   invoice_automation/
     cli.py          # orchestration: fetch -> generate -> send -> archive
     config.py       # config.yaml loading
-    recipients.py   # members CSV parsing (never stored in the repo)
-    render.py       # Jinja2 -> HTML -> PDF (WeasyPrint)
+    recipients.py   # members spreadsheet parsing, .ods/.csv (never stored in the repo)
+    render.py       # ODT (LibreOffice) / HTML (WeasyPrint) -> PDF
     mail.py         # MIME message + SMTP send (attachment named <invoice_id>.pdf)
-    drive.py        # proton-drive CLI wrapper (download/upload)
+    drive.py        # rclone protondrive wrapper (download/upload)
 templates/invoice.html
 tests/
 Makefile          # all commands used by the workflow

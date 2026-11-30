@@ -10,7 +10,7 @@ from . import drive
 from .config import Config, load_config
 from .mail import SmtpConfig, build_message, send_message
 from .recipients import load_recipients
-from .render import make_environment, render_invoice_html, render_invoice_pdf
+from .render import invoice_context, render_invoice
 
 LOG_FIELDS = ['invoice_id', 'name', 'email', 'year', 'month', 'status']
 
@@ -44,6 +44,10 @@ def make_invoice_id(prefix: str, year: int, month: int, index: int) -> str:
     return f'{prefix}{year}{month}-{index}'
 
 
+def _work_dir() -> Path:
+    return Path(os.environ.get('WORK_DIR', '.work'))
+
+
 def _resolve_recipients_path(args: argparse.Namespace, config: Config) -> Path:
     if args.recipients:
         return Path(args.recipients)
@@ -51,10 +55,22 @@ def _resolve_recipients_path(args: argparse.Namespace, config: Config) -> Path:
     if env_path:
         return Path(env_path)
     # No local file: fetch the members spreadsheet from Proton Drive
-    work_dir = Path(os.environ.get('WORK_DIR', '.work'))
     remote_path = config['drive']['members_path']
     print(f'Fetching recipients from Proton Drive: {remote_path}')
-    return drive.download(remote_path, work_dir)
+    return drive.download(remote_path, _work_dir())
+
+
+def _resolve_template(args: argparse.Namespace, config: Config) -> Path:
+    """Invoice template: explicit --templates dir, local templates_dir, or fetched from Drive."""
+    name = config.get('invoice', {}).get('template', 'factuurtemplate.odt')
+    if args.templates:
+        return Path(args.templates) / name
+    local = Path(config.get('templates_dir', 'templates')) / name
+    if local.exists():
+        return local
+    remote_path = config['drive']['template_path']
+    print(f'Fetching invoice template from Proton Drive: {remote_path}')
+    return drive.download(remote_path, _work_dir())
 
 
 def _write_log(out_dir: Path, rows: List[dict]) -> Path:
@@ -102,8 +118,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(f'No member matches {member!r} (tried name and email)', file=sys.stderr)
             return 1
 
-    templates_dir = args.templates or config.get('templates_dir', 'templates')
-    env = make_environment(templates_dir)
+    template_path = _resolve_template(args, config)
 
     sender = config['sender']
     mail_config = config.get('mail', {})
@@ -122,11 +137,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             continue
 
         invoice_id = make_invoice_id(id_prefix, year, month, index)
-        html = render_invoice_html(
-            env, recipient=recipient, invoice_id=invoice_id, year=year, month=month, now=now,
+        context = invoice_context(
+            recipient, invoice_id=invoice_id, year=year, month=month, now=now,
             amount=str(config.get('invoice', {}).get('amount', '')),
         )
-        pdf_path = render_invoice_pdf(html, out_dir / f'{invoice_id}.pdf')
+        pdf_path = render_invoice(template_path, context, out_dir / f'{invoice_id}.pdf')
 
         subject = mail_config.get('subject', 'Contributie {year}-{month}').format(year=year, month=month)
         body = mail_config.get('body', '').format(

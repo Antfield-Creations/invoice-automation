@@ -5,8 +5,13 @@ sender:
 
 invoice:
   id_prefix: AM
-  # Monthly contribution amount shown on the invoice
-  amount: "€ 25,00"
+  # Invoice template (basename). Looked up in templates_dir first, otherwise
+  # fetched from drive.template_path. .odt is rendered via LibreOffice,
+  # .html via WeasyPrint. Placeholders: {{invoice_id}}, {{recipient_name}},
+  # {{address}}, {{postcode}}, {{city}}, {{date}}, {{year}}, {{month}}.
+  template: factuurtemplate.odt
+  # Monthly contribution amount (used by the HTML template)
+  amount: "€ 100,00"
   # Leave empty to default to the current year/month
   year:
   month:
@@ -15,10 +20,11 @@ templates_dir: templates
 
 # Proton Drive locations (accessed via rclone's protondrive backend; see
 # scripts/rclone-env.sh). Member data never enters this repository.
-# members_path: CSV export of the Proton Sheets file "Ledenadministratie"
-# (Proton Sheets has no API; export via File -> Download -> CSV in the web UI).
 drive:
-  members_path: /Ledenadministratie.csv
+  # Members spreadsheet (ODS export of the Proton Sheets file; Sheets has no
+  # API — export via File -> Download in the web UI)
+  members_path: /Ledenadministratie.ods
+  template_path: /factuurtemplate.odt
   # Flat folder containing all invoices
   archive_root: /Ledenfacturen
 

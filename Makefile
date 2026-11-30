@@ -10,7 +10,7 @@ RCLONE_URL ?= https://downloads.rclone.org/rclone-current-linux-amd64.zip
 
 WORK_DIR ?= .work
 OUT_DIR ?= out
-MEMBERS_REMOTE ?= /Ledenadministratie.csv
+MEMBERS_REMOTE ?= /Ledenadministratie.ods
 ARCHIVE_REMOTE_ROOT ?= /Ledenfacturen
 
 BRIDGE_IMAGE ?= ghcr.io/aarnaud/docker-protonmail-bridge:v3.27.1
@@ -26,7 +26,7 @@ YEAR_ARG = $(if $(YEAR),--year $(YEAR))
 MONTH_ARG = $(if $(MONTH),--month $(MONTH))
 MEMBER_ARG = $(if $(MEMBER),--member $(MEMBER))
 DRY_RUN_ARG = $(if $(filter 1 true,$(DRY_RUN)),--dry-run)
-COMMON_ENV = RECIPIENTS_FILE=$(WORK_DIR)/Ledenadministratie.csv
+COMMON_ENV = RECIPIENTS_FILE=$(WORK_DIR)/Ledenadministratie.ods
 # Export rclone protondrive credentials (from env or local .env) for drive targets
 RCLONE_ENV = source scripts/rclone-env.sh &&
 
@@ -45,6 +45,8 @@ install: install-system
 install-system:
 	sudo apt-get update
 	sudo apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libharfbuzz-subset0
+	# LibreOffice renders the .odt invoice template to PDF
+	sudo apt-get install -y --no-install-recommends libreoffice-writer
 
 install-rclone:
 	curl -fsSL "$(RCLONE_URL)" -o /tmp/rclone.zip
@@ -110,7 +112,7 @@ bridge-creds:
 
 # Fail the build if recipient/invoice/credential data would enter the repo
 check-no-pii:
-	@if git ls-files | grep -E '(^|/)(data|invoices|\.work|out|\.bridge-data)/|(^|/)leden.*\.csv$$|credentials'; then \
+	@if git ls-files | grep -E '(^|/)(data|invoices|\.work|out|\.bridge-data)/|(^|/)leden.*\.(csv|ods)$$|credentials'; then \
 		echo 'ERROR: PII or credential files are tracked in the repo'; exit 1; \
 	else echo 'OK: no PII or credential files tracked'; fi
 
