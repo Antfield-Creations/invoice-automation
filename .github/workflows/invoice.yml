@@ -30,10 +30,12 @@ jobs:
   invoice:
     runs-on: ubuntu-latest
     env:
-      # Local SMTP exposed by Proton Mail Bridge (started below)
+      # Local SMTP exposed by Proton Mail Bridge (started below). Bridge uses
+      # STARTTLS with a self-signed certificate, hence SMTP_TLS_VERIFY=0.
       SMTP_HOST: 127.0.0.1
       SMTP_PORT: '1025'
-      SMTP_TLS: '0'
+      SMTP_TLS: '1'
+      SMTP_TLS_VERIFY: '0'
     steps:
       - uses: actions/checkout@v4
 
@@ -41,10 +43,12 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install dependencies and rclone
+      - name: Install dependencies, rclone and Proton Mail Bridge
         run: |
           make install-system
+          sudo apt-get install -y pass gnupg
           make install-rclone
+          make bridge-install
           uv sync
 
       # rclone persists the Proton Drive session token in rclone.conf;
@@ -55,25 +59,6 @@ jobs:
           key: rclone-proton-${{ github.repository }}
           restore-keys: rclone-proton-
 
-      # The Bridge session is persisted in .bridge-data; caching it means
-      # bridge-login only has to run once (credentials fed from secrets).
-      - uses: actions/cache@v4
-        with:
-          path: .bridge-data
-          key: proton-bridge-${{ github.repository }}
-          restore-keys: proton-bridge-
-
-      # TOTP 2FA is fully automatable: compute the current 30-second code from
-      # the shared secret at runtime. Skipped when PROTON_TOTP_SECRET is unset.
-      - name: Compute TOTP code (only when 2FA is enabled)
-        env:
-          PROTON_TOTP_SECRET: ${{ secrets.PROTON_TOTP_SECRET }}
-        run: |
-          if [ -n "$PROTON_TOTP_SECRET" ]; then
-            sudo apt-get install -y oathtool
-            echo "PROTON_TOTP_CODE=$(oathtool --totp -b "$PROTON_TOTP_SECRET")" >> "$GITHUB_ENV"
-          fi
-
       - name: Proton Drive login (rclone)
         run: make drive-login
         env:
@@ -82,13 +67,21 @@ jobs:
           PROTON_TOTP_SECRET: ${{ secrets.PROTON_TOTP_SECRET }}
 
       # NOTE: Proton Mail Bridge requires a PAID Proton plan (free plan fails
-      # with auth error 10004 "upgrade to a paid plan").
+      # with auth error 10004 "upgrade to a paid plan"). It runs from the
+      # extracted official .deb — no Docker needed. TOTP 2FA is fully
+      # automatable: the code is computed at runtime from the shared secret.
+      - name: Prepare headless Bridge keychain
+        run: make bridge-setup
+
+      - name: Bridge login and print local SMTP credentials
+        run: make bridge-creds >> "$GITHUB_ENV"
+        env:
+          PROTON_USERNAME: ${{ secrets.PROTON_USERNAME }}
+          PROTON_PASSWORD: ${{ secrets.PROTON_PASSWORD }}
+          PROTON_TOTP_SECRET: ${{ secrets.PROTON_TOTP_SECRET }}
+
       - name: Start Proton Mail Bridge
-        run: |
-          make bridge-login
-          make bridge-up
-          # Expose Bridge's generated SMTP credentials to later steps
-          make bridge-creds >> "$GITHUB_ENV"
+        run: make bridge-up
 
       - name: Run invoicing
         run: make run
@@ -100,6 +93,8 @@ jobs:
           MONTH: ${{ inputs.month }}
           MEMBER: ${{ inputs.member }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+          SMTP_USER: ${{ env.BRIDGE_SMTP_USER }}
+          SMTP_PASSWORD: ${{ env.BRIDGE_SMTP_PASS }}
 
       - name: Guard - no PII in the repository
         run: make check-no-pii

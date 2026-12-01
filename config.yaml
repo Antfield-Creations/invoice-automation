@@ -48,5 +48,6 @@ mail:
     (Dit bericht is automatisch aangemaakt en verzonden)
 
 # SMTP settings come from the environment (secrets in CI, never committed):
-#   SMTP_HOST, SMTP_PORT, SMTP_TLS (1 = STARTTLS), SMTP_USER, SMTP_PASSWORD
+#   SMTP_HOST, SMTP_PORT, SMTP_TLS (1 = STARTTLS), SMTP_TLS_VERIFY (0 for the
+#   self-signed Bridge cert on localhost), SMTP_USER, SMTP_PASSWORD
 # Defaults target a local Proton Mail Bridge on 127.0.0.1:1025.

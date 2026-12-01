@@ -54,8 +54,8 @@ class _FakeSMTP:
     def __exit__(self, *exc):
         return False
 
-    def starttls(self):
-        self.calls.append('starttls')
+    def starttls(self, context=None):
+        self.calls.append(('starttls', context))
 
     def login(self, user, password):
         self.calls.append(('login', user, password))
@@ -84,20 +84,56 @@ def test_send_message_smtp_token_uses_starttls_and_login(monkeypatch, message):
     send_message(config, message)
 
     smtp = _FakeSMTP.instances[-1]
-    assert smtp.calls[0] == 'starttls'
+    assert smtp.calls[0][0] == 'starttls'
+    assert smtp.calls[0][1] is not None  # verifying context
     assert smtp.calls[1] == ('login', 'ateliermiereveld@proton.me', 'token')
     assert smtp.calls[2][0] == 'send'
+
+
+def test_send_message_bridge_starttls_accepts_self_signed_cert(monkeypatch, message):
+    import ssl
+
+    monkeypatch.setattr(smtplib, 'SMTP', _FakeSMTP)
+
+    config = SmtpConfig(
+        host='127.0.0.1', port=1025,
+        username='ateliermiereveld@proton.me', password='bridge-app-password',
+        use_tls=True, tls_verify=False,
+    )
+    send_message(config, message)
+
+    smtp = _FakeSMTP.instances[-1]
+    starttls_call = smtp.calls[0]
+    assert starttls_call[0] == 'starttls'
+    assert starttls_call[1].verify_mode == ssl.CERT_NONE
+    assert starttls_call[1].check_hostname is False
+    assert smtp.calls[1] == ('login', 'ateliermiereveld@proton.me', 'bridge-app-password')
 
 
 def test_smtp_config_from_env_defaults_to_bridge(monkeypatch):
     monkeypatch.delenv('SMTP_HOST', raising=False)
     config = SmtpConfig.from_env({})
-    assert (config.host, config.port, config.username, config.use_tls) == ('127.0.0.1', 1025, None, False)
+    assert (config.host, config.port, config.username, config.use_tls, config.tls_verify) == \
+        ('127.0.0.1', 1025, None, False, True)
+
+
+def test_smtp_config_from_env_empty_string_means_unset(monkeypatch):
+    # `export SMTP_PORT` in the Makefile exports an empty string when unset
+    env = {'SMTP_HOST': '', 'SMTP_PORT': '', 'SMTP_TLS': '', 'SMTP_TLS_VERIFY': ''}
+    config = SmtpConfig.from_env(env)
+    assert (config.host, config.port, config.use_tls, config.tls_verify) == ('127.0.0.1', 1025, False, True)
 
 
 def test_smtp_config_from_env_token(monkeypatch):
     env = {'SMTP_HOST': 'smtp.protonmail.ch', 'SMTP_PORT': '587', 'SMTP_TLS': '1',
            'SMTP_USER': 'ateliermiereveld@proton.me', 'SMTP_PASSWORD': 'secret'}
     config = SmtpConfig.from_env(env)
-    assert (config.host, config.port, config.username, config.password, config.use_tls) == \
-        ('smtp.protonmail.ch', 587, 'ateliermiereveld@proton.me', 'secret', True)
+    assert (config.host, config.port, config.username, config.password, config.use_tls, config.tls_verify) == \
+        ('smtp.protonmail.ch', 587, 'ateliermiereveld@proton.me', 'secret', True, True)
+
+
+def test_smtp_config_from_env_bridge_starttls_unverified(monkeypatch):
+    env = {'SMTP_HOST': '127.0.0.1', 'SMTP_PORT': '1025', 'SMTP_TLS': '1', 'SMTP_TLS_VERIFY': '0',
+           'SMTP_USER': 'ateliermiereveld@proton.me', 'SMTP_PASSWORD': 'bridge-app-password'}
+    config = SmtpConfig.from_env(env)
+    assert (config.use_tls, config.tls_verify) == (True, False)

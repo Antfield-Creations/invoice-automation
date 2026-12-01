@@ -45,7 +45,9 @@ def make_invoice_id(prefix: str, year: int, month: int, index: int) -> str:
 
 
 def _work_dir() -> Path:
-    return Path(os.environ.get('WORK_DIR', '.work'))
+    # Scratch space defaults outside the repo: it holds the downloaded members
+    # spreadsheet, and this repository is public.
+    return Path(os.environ.get('WORK_DIR', str(Path.home() / '.cache' / 'invoice-automation')))
 
 
 def _resolve_recipients_path(args: argparse.Namespace, config: Config) -> Path:
@@ -89,8 +91,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument('--month', type=int, help='Override invoice month (wraps past 12)')
     parser.add_argument('--recipients',
                         help='Local members CSV (default: $RECIPIENTS_FILE, else fetched from Proton Drive)')
-    parser.add_argument('--out', default=os.environ.get('INVOICE_OUT_DIR', 'out'),
-                        help='Output dir for PDFs and invoice_log.csv')
+    parser.add_argument('--out', default=os.environ.get(
+        'INVOICE_OUT_DIR', str(Path.home() / '.cache' / 'invoice-automation' / 'out')),
+        help='Output dir for PDFs and invoice_log.csv (kept outside the repo: member data)')
     parser.add_argument('--templates', default=None, help='Template dir (default: config templates_dir)')
     parser.add_argument('--member',
                         help='Invoice only this member, by name or email (default: $MEMBER, else all members)')

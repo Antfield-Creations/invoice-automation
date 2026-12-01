@@ -28,10 +28,10 @@ pulled into the CI runner at runtime, into a temp dir outside the checkout.
 - **A. SMTP submission token** — send via `smtp.protonmail.ch:587` (STARTTLS)
   with address + token from Proton → Settings → IMAP/SMTP. Easiest in CI,
   but tokens only pair with a **custom-domain** address, not @proton.me.
-- **B. Proton Mail Bridge in Docker** — Bridge exposes local SMTP on
-  `127.0.0.1:1025`; run it headless in the runner, feed login via stdin (TOTP
-  computed from a secret), cache the vault with `actions/cache`. Works with
-  @proton.me as-is; more moving parts (paid plan, pinned image).
+- **B. Proton Mail Bridge (extracted .deb, no Docker)** — Bridge exposes local
+  SMTP on `127.0.0.1:1025`; run it headless (`bridge --noninteractive`), login
+  via its CLI with TOTP computed from a secret, and unlock headless through a
+  `pass`-based keychain (`make bridge-setup`). Works with @proton.me as-is.
 - **C. Unofficial API clients** (e.g. PyPI `proton-mail-api`) — not
   recommended: unofficial, breaks with 2FA, ToS risk.
 
@@ -127,13 +127,14 @@ working tree) contains recipient/invoice data files. Downloads go to
 | `make send`                                                  | send each PDF by SMTP, attachment named `<invoice_id>.pdf`                                   |
 | `make archive`                                               | upload PDFs + `invoice_log.csv` to Proton Drive `/Ledenfacturen/`                  |
 | `make run`                                                   | fetch + generate + send + archive (honors `YEAR=`, `MONTH=`, `DRY_RUN=1`)                    |
-| `make bridge-login` / `make bridge-up` / `make bridge-creds` | Docker lifecycle for Proton Mail Bridge (decided mail path) — wrapped so it runs locally too |
+| `make bridge-install` / `bridge-setup` / `bridge-creds` / `bridge-up` / `bridge-down` | Proton Mail Bridge lifecycle from the extracted official .deb (decided mail path, no Docker) — wrapped so it runs locally too |
 | `make check-no-pii`                                          | fail if repo tracks/contains recipient or invoice data files                                 |
 | `make clean`                                                 | remove build artifacts                                                                       |
 
-All Makefile targets run identically locally and in CI — the Docker details of
-Bridge are hidden inside the `make bridge-*` targets, so a successor only ever
-runs `make run` (Docker required locally for the mail step).
+All Makefile targets run identically locally and in CI — the Bridge details
+(extracted .deb, pass keychain, daemon) are hidden inside the `make bridge-*`
+targets, so a successor only ever runs `make bridge-setup && make bridge-creds
+&& make bridge-up && make run`.
 
 ## 6. GitHub Actions workflows
 
@@ -150,7 +151,9 @@ Two workflows, deliberately separated:
   `dry_run` (default **true** for manual runs — recipients fetched, PDFs
   generated and uploaded to Drive, nothing e-mailed).
 - Steps: checkout → `astral-sh/setup-uv` → `make install` → `make drive-login` →
-  `make bridge-login && make bridge-up` (Bridge is the decided mail path) →
+  `make bridge-setup` → `make bridge-creds >> $GITHUB_ENV` → `make bridge-up`
+  (Bridge is the decided mail path; STARTTLS with its self-signed cert, so
+  `SMTP_TLS=1 SMTP_TLS_VERIFY=0` and the printed `BRIDGE_SMTP_*` credentials) →
   `make run` with secrets as env → summary output (no artifact upload —
   the repo is public and PDFs/log contain member data; inspect them in
   Proton Drive instead). On dry-run no mail is sent, but PDFs are still
@@ -166,8 +169,8 @@ Two workflows, deliberately separated:
 1. **Export data**: export the Google Sheet (CSV/XLSX) for import into Proton
    Sheets; recreate the invoice layout as `templates/invoice.html`.
 2. **Proton setup**: confirm `ateliermiereveld@proton.me`; optionally enable
-   TOTP 2FA — it stays fully automated because the workflow computes the code
-   from `PROTON_TOTP_SECRET` with `oathtool` (only hardware keys cannot be
+   TOTP 2FA — it stays fully automated because the bridge scripts compute the
+   code from `PROTON_TOTP_SECRET` in Python (only hardware keys cannot be
    automated); upload the members spreadsheet to a Drive folder (e.g. `/Leden/`); create
    the `/Ledenfacturen/` archive folder; set up headless Proton Mail Bridge
    (the decided mail path — requires a PAID plan, verified: free plan fails
@@ -186,16 +189,19 @@ Two workflows, deliberately separated:
 
 ## 8. Decisions
 
-1. **Mail: Proton Mail Bridge in Docker** (option B), the straightforward path
-   for @proton.me — but **verified: Bridge requires a paid Proton plan** (free
-   plan fails with auth error 10004 "upgrade to a paid plan"; SMTP tokens also
-   need paid + custom domain). The account must be upgraded before automated
-   sending works. All Docker complexity is wrapped in the `make bridge-*`
-   targets, which run identically locally and in CI — nobody after us has to
-   touch Docker directly, they just run `make run`. If a custom domain is ever
-   added, switching to an SMTP submission token (option A) removes the
-   container entirely; `mail.py` already speaks plain SMTP from env vars, so
-   that is a config change, not a code change.
+1. **Mail: Proton Mail Bridge from the extracted official .deb** (option B,
+   no Docker), the straightforward path for @proton.me — but **verified:
+   Bridge requires a paid Proton plan** (free plan fails with auth error 10004
+   "upgrade to a paid plan"; SMTP tokens also need paid + custom domain). The
+   account must be upgraded before automated sending works. Headless unlock
+   uses a `pass` keychain (`make bridge-setup`); login + credential extraction
+   happen in one CLI session (`make bridge-creds`, TOTP computed from
+   `PROTON_TOTP_SECRET`), then the daemon runs via `make bridge-up`. All of it
+   is wrapped in `make bridge-*` targets that run identically locally and in
+   CI — nobody after us has to touch Bridge directly, they just run `make run`.
+   If a custom domain is ever added, switching to an SMTP submission token
+   (option A) removes Bridge entirely; `mail.py` already speaks plain SMTP
+   from env vars, so that is a config change, not a code change.
 2. **Drive: rclone `protondrive` backend** (verified headless with TOTP). The
    official `proton-drive` CLI is browser-login-only in v0.9.0 and cannot be
    automated in CI.

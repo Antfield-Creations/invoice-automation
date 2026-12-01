@@ -1,6 +1,8 @@
 # All commands used by the GitHub Actions workflow are wrapped here,
 # so CI and local runs execute exactly the same steps.
 
+SHELL := /bin/bash
+
 UV ?= uv
 PY := $(UV) run python
 # rclone's protondrive backend is used for Proton Drive access: the official
@@ -8,14 +10,20 @@ PY := $(UV) run python
 RCLONE ?= rclone
 RCLONE_URL ?= https://downloads.rclone.org/rclone-current-linux-amd64.zip
 
-WORK_DIR ?= .work
-OUT_DIR ?= out
+# Scratch space lives OUTSIDE the repo: it holds the downloaded members
+# spreadsheet, generated PDFs and the invoice log (all member data), and this
+# repository is public.
+WORK_DIR ?= $(HOME)/.cache/invoice-automation
+OUT_DIR ?= $(WORK_DIR)/out
 MEMBERS_REMOTE ?= /Ledenadministratie.ods
 ARCHIVE_REMOTE_ROOT ?= /Ledenfacturen
 
-BRIDGE_IMAGE ?= ghcr.io/aarnaud/docker-protonmail-bridge:v3.27.1
-BRIDGE_CONTAINER ?= proton-bridge
-BRIDGE_DATA ?= $(CURDIR)/.bridge-data
+# Proton Mail Bridge runs from the extracted official .deb (no Docker): the
+# binary is installed by `make bridge-install`, the headless keychain (pass)
+# by `make bridge-setup`. Bridge data lives under the real home.
+BRIDGE_VERSION ?= 3.27.2
+BRIDGE_BIN ?= $(HOME)/.local/bridge/usr/lib/protonmail/bridge/bridge
+BRIDGE_DATA ?= $(HOME)
 
 YEAR ?=
 MONTH ?=
@@ -34,9 +42,10 @@ RCLONE_ENV = source scripts/rclone-env.sh &&
 # In CI the same variables come from GitHub repository secrets instead.
 -include .env
 export PROTON_USERNAME PROTON_PASSWORD PROTON_TOTP PROTON_TOTP_CODE PROTON_MAILBOX_PASSWORD
-export SMTP_HOST SMTP_PORT SMTP_TLS SMTP_USER SMTP_PASSWORD
+export SMTP_HOST SMTP_PORT SMTP_TLS SMTP_TLS_VERIFY SMTP_USER SMTP_PASSWORD
+export BRIDGE_BIN BRIDGE_DATA BRIDGE_VERSION
 
-.PHONY: install install-system install-rclone lint test coverage drive-login fetch-recipients generate send run archive bridge-login bridge-up bridge-creds check-no-pii clean
+.PHONY: install install-system install-rclone lint test coverage drive-login fetch-recipients generate send run archive bridge-install bridge-setup bridge-login bridge-up bridge-creds bridge-down check-no-pii clean
 
 install: install-system
 	$(UV) sync
@@ -89,26 +98,45 @@ run:
 archive:
 	$(RCLONE_ENV) $(RCLONE) copy $(OUT_DIR) "proton:$(ARCHIVE_REMOTE_ROOT)"
 
-# Proton Mail Bridge lifecycle (decided mail path). NOTE: Bridge requires a
-# PAID Proton plan — on the free plan login fails with error 10004.
-# Login once via stdin
-# (CI feeds credentials from secrets); afterwards the session persists
-# in the mounted volume and bridge-up just starts the container.
-# Prompts are fed in order: login, username, password, TOTP code (only when
-# PROTON_TOTP_CODE is set, i.e. 2FA enabled). Adjust if Bridge changes prompts.
+# Proton Mail Bridge lifecycle (decided mail path) — no Docker, the official
+# .deb is extracted to ~/.local/bridge. NOTE: Bridge requires a PAID Proton
+# plan — on the free plan login fails with error 10004.
+
+# Download + extract the official Bridge .deb (idempotent)
+bridge-install:
+	@bash scripts/bridge-install.sh
+
+# Headless keychain: local GPG key + `pass` store + Bridge keychain.json
+# (required once before bridge-login/bridge-creds can unlock the mailbox)
+bridge-setup:
+	@bash scripts/bridge-setup.sh
+
+# Login via Bridge's CLI; TOTP is computed from PROTON_TOTP_SECRET.
+# Afterwards the session persists under the real home.
 bridge-login:
-	@{ echo login; echo "$$PROTON_USERNAME"; echo "$$PROTON_PASSWORD"; \
-	   [ -n "$$PROTON_TOTP_CODE" ] && echo "$$PROTON_TOTP_CODE"; true; } \
-	  | docker run -i --rm -v $(BRIDGE_DATA):/home/bridge $(BRIDGE_IMAGE) init
+	@bash scripts/bridge-login.sh
 
-bridge-up:
-	docker run -d --name $(BRIDGE_CONTAINER) \
-		-p 127.0.0.1:1025:1025 -p 127.0.0.1:1143:1143 \
-		-v $(BRIDGE_DATA):/home/bridge $(BRIDGE_IMAGE)
-
-# Print the Bridge-generated SMTP credentials (IMAP/SMTP user + app password)
+# Login (same session) and print the Bridge-generated local IMAP/SMTP
+# credentials as NAME=value lines: eval them locally, or in CI append them
+# to $GITHUB_ENV. The unlock is per-process, hence login+info in one session.
 bridge-creds:
-	docker exec $(BRIDGE_CONTAINER) bridge --cli info
+	@bash scripts/bridge-creds.sh
+
+# Start the Bridge daemon detached on 127.0.0.1:1025 (SMTP) / 1143 (IMAP);
+# it re-unlocks the mailbox from the keychain. Waits until SMTP accepts.
+bridge-up:
+	@mkdir -p $(WORK_DIR)
+	@setsid nohup env LD_LIBRARY_PATH=$(dir $(BRIDGE_BIN)) HOME=$(BRIDGE_DATA) \
+		$(BRIDGE_BIN) --noninteractive > $(WORK_DIR)/bridge-daemon.log 2>&1 < /dev/null &
+	@for i in $$(seq 1 30); do \
+		if (exec 3<>/dev/tcp/127.0.0.1/1025) 2>/dev/null; then \
+			echo 'bridge up: SMTP 127.0.0.1:1025, IMAP 127.0.0.1:1143'; exit 0; \
+		fi; \
+		sleep 1; \
+	done; echo 'bridge did not start; see $(WORK_DIR)/bridge-daemon.log' >&2; exit 1
+
+bridge-down:
+	@pkill -f 'protonmail/bridge/bridge --noninteractiv[e]' || true
 
 # Fail the build if recipient/invoice/credential data would enter the repo
 check-no-pii:

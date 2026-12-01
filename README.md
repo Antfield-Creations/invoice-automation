@@ -28,18 +28,19 @@ fetched/uploaded at runtime via rclone's `protondrive` backend.
 
 - [uv](https://docs.astral.sh/uv/) (package manager)
 - [rclone](https://rclone.org/) with the `protondrive` backend (`make install-rclone`)
-  for Proton Drive downloads (the official proton-drive CLI only supports browser
-  login, which cannot be automated headless). NOTE: rclone uploads to Proton
-  Drive currently fail server-side (error 200501, known since Sept 2025) — for
-  uploads use the official CLI with a cached session (see MIGRATION.md).
+  for Proton Drive up/downloads (the official proton-drive CLI only supports
+  browser login, which cannot be automated headless)
 - LibreOffice (`make install-system` installs `libreoffice-writer`) to render
   the `.odt` invoice template to PDF
-- Docker, only for sending mail through Proton Mail Bridge (`make bridge-up`).
-  **Bridge requires a paid Proton plan** — on the free plan login fails with
-  error 10004. An SMTP submission token also needs a paid plan + custom domain.
+- Proton Mail Bridge for sending mail, run from the extracted official .deb —
+  **no Docker** (`make bridge-install`, `make bridge-setup`, `make bridge-creds`,
+  `make bridge-up`). **Bridge requires a paid Proton plan** — on the free plan
+  login fails with error 10004. An SMTP submission token also needs a paid
+  plan + custom domain.
+- `pass` + `gnupg` for Bridge's headless keychain (`make bridge-setup`)
 - `config.yaml` (see the file for all options; SMTP credentials come from
-  `SMTP_HOST`/`SMTP_PORT`/`SMTP_TLS`/`SMTP_USER`/`SMTP_PASSWORD` env vars —
-  never commit them)
+  `SMTP_HOST`/`SMTP_PORT`/`SMTP_TLS`/`SMTP_TLS_VERIFY`/`SMTP_USER`/`SMTP_PASSWORD`
+  env vars — never commit them)
 
 ## Installation
 
@@ -64,6 +65,26 @@ Or directly:
 uv run python src/main.py --help
 ```
 
+## Sending mail locally (Proton Mail Bridge)
+
+```shell
+make bridge-install                 # download + extract the official Bridge .deb
+make bridge-setup                   # headless keychain (gpg key + pass store)
+make bridge-creds                   # login (TOTP from PROTON_TOTP_SECRET) + print local SMTP creds
+# -> eval "$(make bridge-creds)"   # or append to $GITHUB_ENV in CI
+make bridge-up                      # start the daemon on 127.0.0.1:1025 (SMTP) / :1143 (IMAP)
+
+SMTP_TLS=1 SMTP_TLS_VERIFY=0 \
+SMTP_USER="$BRIDGE_SMTP_USER" SMTP_PASSWORD="$BRIDGE_SMTP_PASS" \
+  make run                          # Bridge uses STARTTLS + its own self-signed cert
+
+make bridge-down                    # stop the daemon
+```
+
+Run `make bridge-creds` before `make bridge-up` (Bridge allows a single
+instance; the CLI needs the lock for login+info). The daemon re-unlocks the
+mailbox from the keychain, so the printed credentials stay valid.
+
 ## Authentication (Proton)
 
 CI reads credentials from **GitHub repository secrets** (masked in logs, never
@@ -71,8 +92,8 @@ committed) — the workflow references them via `${{ secrets.* }}`:
 
 | Secret | Purpose |
 |---|---|
-| `PROTON_USERNAME` / `PROTON_PASSWORD` | Proton account login (Drive CLI, Bridge) |
-| `PROTON_TOTP_SECRET` | TOTP 2FA seed — fully automatable: CI computes the current code with `oathtool` at runtime. Paste only the base32 `secret=` value from the otpauth:// URI (no spaces, uppercase); `oathtool --totp -b` assumes the RFC 6238 defaults SHA-1 / 6 digits / 30 s, which Proton uses — only override with `--digits`/`--time-step-size` if your URI says otherwise |
+| `PROTON_USERNAME` / `PROTON_PASSWORD` | Proton account login (rclone Drive, Bridge) |
+| `PROTON_TOTP_SECRET` | TOTP 2FA seed — fully automatable: the scripts compute the current code at runtime (RFC 6238 defaults SHA-1 / 6 digits / 30 s, which Proton uses). Paste only the base32 `secret=` value from the otpauth:// URI (no spaces, uppercase); interval/digits only differ if your URI says so |
 | `PROTON_MAILBOX_PASSWORD` | only if the account uses two-password mode |
 
 Proton Drive access uses rclone (`proton` remote, configured from
@@ -84,8 +105,9 @@ Locally, put the same variables in a gitignored `.env` — the Makefile includes
 it automatically. GitHub Actions does **not** read `.env`; keep the two in sync.
 
 2FA works with full automation if you use **TOTP**: store the base32 seed shown
-during 2FA setup as `PROTON_TOTP_SECRET`, and the workflow computes the current
-code with `oathtool` on every run (hardware security keys cannot be automated).
+during 2FA setup as `PROTON_TOTP_SECRET`, and `scripts/bridge-creds.sh` /
+`scripts/bridge-login.sh` compute the current code in Python on every run
+(hardware security keys cannot be automated).
 With TOTP on, a leaked password secret alone is no longer enough to log in.
 If a custom domain is ever added to the account, an SMTP submission token
 (`SMTP_USER`/`SMTP_PASSWORD`) can additionally replace the account password
