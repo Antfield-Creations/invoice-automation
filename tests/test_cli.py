@@ -152,9 +152,15 @@ def test_dry_run_env_var(workspace, monkeypatch):
     assert sent == []
 
 
-def test_resolve_period_defaults_to_current_year_and_month():
-    now = datetime.datetime(2026, 4, 28)
-    assert cli.resolve_period(now, {}, None, None) == (2026, 4)
+def test_resolve_period_defaults_to_next_month():
+    # the workflow runs on the 23rd and invoices the FOLLOWING month
+    now = datetime.datetime(2026, 4, 23)
+    assert cli.resolve_period(now, {}, None, None) == (2026, 5)
+
+
+def test_resolve_period_default_rolls_over_in_december():
+    now = datetime.datetime(2026, 12, 23)
+    assert cli.resolve_period(now, {}, None, None) == (2027, 1)
 
 
 def test_resolve_period_wraps_explicit_month_past_december():
@@ -178,6 +184,14 @@ def test_resolve_period_accepts_string_values_from_yaml_config():
     now = datetime.datetime(2026, 4, 28)
     assert cli.resolve_period(now, {'invoice': {'year': '2026', 'month': '13'}}, None, None) == (2027, 1)
     assert cli.resolve_period(now, {'invoice': {'month': '5'}}, None, None) == (2026, 5)
+
+
+def test_resolve_period_partial_config_falls_back_per_field():
+    now = datetime.datetime(2026, 4, 28)
+    # only a year configured: month falls back to the current month
+    assert cli.resolve_period(now, {'invoice': {'year': 2030}}, None, None) == (2030, 4)
+    # only a month configured: year falls back to the current year
+    assert cli.resolve_period(now, {'invoice': {'month': 11}}, None, None) == (2026, 11)
 
 
 def test_member_filter_by_email(workspace, monkeypatch):

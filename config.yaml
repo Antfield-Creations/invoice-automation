@@ -12,7 +12,8 @@ invoice:
   template: factuurtemplate.odt
   # Monthly contribution amount (used by the HTML template)
   amount: "€ 100,00"
-  # Leave empty to default to the current year/month
+  # Leave empty to default to NEXT month (the workflow runs on the 23rd and
+  # invoices the following month; December rolls over to January next year)
   year:
   month:
 

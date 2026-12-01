@@ -145,8 +145,8 @@ Two workflows, deliberately separated:
   `make coverage`, `make check-no-pii`.
 - `.github/workflows/invoice.yml` — invoicing: **never on push**, only
   `schedule` cron `0 8 23 * *` (23rd of the month, 08:00 UTC) and
-  `workflow_dispatch` with inputs `year` (empty = current year), `month`
-  (empty = current month), `member` (empty = all members; otherwise a single
+  `workflow_dispatch` with inputs `year` (empty = default: year of next month),
+  `month` (empty = next month), `member` (empty = all members; otherwise a single
   member by name or email) and
   `dry_run` (default **true** for manual runs — recipients fetched, PDFs
   generated and uploaded to Drive, nothing e-mailed).

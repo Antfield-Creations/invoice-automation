@@ -2,16 +2,17 @@ name: Invoices
 
 on:
   schedule:
-    # 23rd of the month, 08:00 UTC (invoice period = the current month)
+    # 23rd of the month, 08:00 UTC; the default invoice period is the
+    # FOLLOWING month (empty year/month inputs)
     - cron: '0 8 23 * *'
   workflow_dispatch:
     inputs:
       year:
-        description: 'Invoice year (empty = current year)'
+        description: 'Invoice year (empty = default: year of next month, rolls over in December)'
         required: false
         type: string
       month:
-        description: 'Invoice month (empty = current month)'
+        description: 'Invoice month (empty = next month)'
         required: false
         type: string
       member:

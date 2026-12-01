@@ -21,17 +21,21 @@ def resolve_period(
     year_arg: Optional[int],
     month_arg: Optional[int],
 ) -> tuple[int, int]:
-    """Invoice period: CLI args override config, config overrides system time.
+    """Invoice period: CLI args override config, config overrides the default.
 
-    Defaults to the current year and month. Out-of-range months roll over
-    into adjacent years: month 13 -> January of next year, month 0 ->
-    December of the previous year.
+    With neither year nor month given anywhere, the default period is NEXT
+    month — the workflow runs on the 23rd and invoices the following month.
+    Out-of-range months roll over into adjacent years: month 13 -> January
+    of the next year, month 0 -> December of the previous year.
     """
     invoice_config = config.get('invoice', {})
 
-    year = year_arg if year_arg is not None else invoice_config.get('year') or now.year
-    month = month_arg if month_arg is not None else invoice_config.get('month') or now.month
-    year, month = int(year), int(month)
+    year = year_arg if year_arg is not None else invoice_config.get('year') or None
+    month = month_arg if month_arg is not None else invoice_config.get('month') or None
+    if year is None and month is None:
+        year, month = now.year, now.month + 1
+    year = int(year) if year is not None else now.year
+    month = int(month) if month is not None else now.month
 
     if not 1 <= month <= 12:
         year += (month - 1) // 12
@@ -87,8 +91,8 @@ def _write_log(out_dir: Path, rows: List[dict]) -> Path:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog='invoice_automation')
     parser.add_argument('-c', '--config', help='Path to config.yaml', default='config.yaml')
-    parser.add_argument('--year', type=int, help='Override invoice year')
-    parser.add_argument('--month', type=int, help='Override invoice month (wraps past 12)')
+    parser.add_argument('--year', type=int, help='Override invoice year (default: next month)')
+    parser.add_argument('--month', type=int, help='Override invoice month, wraps past 12 (default: next month)')
     parser.add_argument('--recipients',
                         help='Local members CSV (default: $RECIPIENTS_FILE, else fetched from Proton Drive)')
     parser.add_argument('--out', default=os.environ.get(
