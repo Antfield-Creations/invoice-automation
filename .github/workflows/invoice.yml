@@ -2,8 +2,8 @@ name: Invoices
 
 on:
   schedule:
-    # 1st of the month, 08:00 UTC
-    - cron: '0 8 1 * *'
+    # 23rd of the month, 08:00 UTC (invoice period = the current month)
+    - cron: '0 8 23 * *'
   workflow_dispatch:
     inputs:
       year:

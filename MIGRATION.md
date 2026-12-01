@@ -144,7 +144,7 @@ Two workflows, deliberately separated:
   `pull_request`, executes `make install-system`, `uv sync`, `make lint`,
   `make coverage`, `make check-no-pii`.
 - `.github/workflows/invoice.yml` — invoicing: **never on push**, only
-  `schedule` cron `0 8 1 * *` (1st of the month, 08:00 UTC) and
+  `schedule` cron `0 8 23 * *` (23rd of the month, 08:00 UTC) and
   `workflow_dispatch` with inputs `year` (empty = current year), `month`
   (empty = current month), `member` (empty = all members; otherwise a single
   member by name or email) and
