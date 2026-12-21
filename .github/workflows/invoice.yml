@@ -84,6 +84,13 @@ jobs:
       - name: Start Proton Mail Bridge
         run: make bridge-up
 
+      # Values written via $GITHUB_ENV are NOT auto-masked in logs; register
+      # the generated Bridge app passwords as masks so they never appear.
+      - name: Mask Bridge credentials in logs
+        run: |
+          echo "::add-mask::${BRIDGE_SMTP_PASS}"
+          echo "::add-mask::${BRIDGE_IMAP_PASS}"
+
       - name: Run invoicing
         run: make run
         env:
@@ -96,6 +103,10 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
           SMTP_USER: ${{ env.BRIDGE_SMTP_USER }}
           SMTP_PASSWORD: ${{ env.BRIDGE_SMTP_PASS }}
+          # rclone-env.sh (drive fetch/archive) needs the Proton login secrets
+          PROTON_USERNAME: ${{ secrets.PROTON_USERNAME }}
+          PROTON_PASSWORD: ${{ secrets.PROTON_PASSWORD }}
+          PROTON_TOTP_SECRET: ${{ secrets.PROTON_TOTP_SECRET }}
 
       - name: Guard - no PII in the repository
         run: make check-no-pii
