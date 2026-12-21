@@ -42,10 +42,11 @@ pulled into the CI runner at runtime, into a temp dir outside the checkout.
   login only** (`auth login` opens a browser/device flow) — verified locally:
   it cannot be automated headless. Not usable for CI.
 - **rclone's official `protondrive` backend works headless** — verified locally:
-  config via `RCLONE_CONFIG_PROTON_TYPE=protondrive`, `..._USERNAME`,
-  `..._PASSWORD` (obscured), `..._OTP_SECRET_KEY` (the TOTP seed; rclone
-  computes 2FA codes itself). Session token persists in
-  `~/.config/rclone/rclone.conf` (cacheable in CI). Decision: **use rclone for
+  file-based remote (username + obscured password + TOTP seed; rclone computes
+  2FA codes itself). Session token persists in `~/.config/rclone/rclone.conf`
+  and is reused by all rclone calls within a run. (Env-var-only config cannot
+  save tokens — every call re-authenticates and Proton rejects the repeated
+  2FA logins with error 8002; verified in CI.) Decision: **use rclone for
   Drive access** (`drive.py`, `scripts/rclone-env.sh`).
 - **Proton Sheets has no API** — a native Sheets file downloads as a 0-byte
   placeholder via API/rclone (verified). CSV/TSV/XLSX export exists only in

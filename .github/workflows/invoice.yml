@@ -52,13 +52,11 @@ jobs:
           make bridge-install
           uv sync
 
-      # rclone persists the Proton Drive session token in rclone.conf;
-      # caching it means the TOTP login only has to happen once.
-      - uses: actions/cache@v4
-        with:
-          path: ~/.config/rclone/rclone.conf
-          key: rclone-proton-${{ github.repository }}
-          restore-keys: rclone-proton-
+      # NOTE: no actions/cache for ~/.config/rclone/rclone.conf on purpose.
+      # The file-based remote (scripts/rclone-env.sh) stores the session token
+      # so all rclone calls within this run share one 2FA auth, but the file
+      # also contains the reversibly-obscured password + TOTP secret — we
+      # prefer one fresh auth per monthly run over caching those in Actions.
 
       - name: Proton Drive login (rclone)
         run: make drive-login
