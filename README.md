@@ -97,10 +97,12 @@ committed) — the workflow references them via `${{ secrets.* }}`:
 | `PROTON_TOTP_SECRET` | TOTP 2FA seed — fully automatable: the scripts compute the current code at runtime (RFC 6238 defaults SHA-1 / 6 digits / 30 s, which Proton uses). Paste only the base32 `secret=` value from the otpauth:// URI (no spaces, uppercase); interval/digits only differ if your URI says so |
 | `PROTON_MAILBOX_PASSWORD` | only if the account uses two-password mode |
 
-Proton Drive access uses rclone (`proton` remote, configured from
+Proton Drive access uses rclone (`proton` remote, created from
 `PROTON_USERNAME`/`PROTON_PASSWORD`/`PROTON_TOTP_SECRET` by
-`scripts/rclone-env.sh`); the session token is cached in
-`~/.config/rclone/rclone.conf`.
+`scripts/rclone-env.sh`); the session token persists in
+`~/.config/rclone/rclone.conf` so all rclone calls within a run share one
+2FA auth. The file also holds the reversibly-obscured password + TOTP secret,
+so CI deliberately does not cache it — each monthly run does one fresh auth.
 
 Locally, put the same variables in a gitignored `.env` — the Makefile includes
 it automatically. GitHub Actions does **not** read `.env`; keep the two in sync.
