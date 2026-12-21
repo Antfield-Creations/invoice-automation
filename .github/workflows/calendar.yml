@@ -11,6 +11,12 @@ on:
 permissions:
   contents: write  # required to push to the repository wiki
 
+# Serialize calendar syncs: overlapping runs (nightly + manual dispatch)
+# would race pushing to the wiki. A second trigger queues instead.
+concurrency:
+  group: calendar-run
+  cancel-in-progress: false
+
 jobs:
   calendar:
     runs-on: ubuntu-latest
