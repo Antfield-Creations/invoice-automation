@@ -30,6 +30,14 @@ MONTH ?=
 MEMBER ?=
 DRY_RUN ?=
 
+# Public calendar view (Proton Calendar share link -> repo wiki, see CALENDAR_PLAN.md).
+# CALENDAR_ICS_URL is a secret (it embeds a PassphraseKey): gitignored .env locally,
+# GitHub secret in CI. Never commit or log it.
+CALENDAR_OUT ?= $(WORK_DIR)/calendar.md
+CALENDAR_ICS_FILE ?= $(WORK_DIR)/calendar.ics
+CALENDAR_WIKI_DIR ?= $(WORK_DIR)/wiki
+CALENDAR_WIKI_REPO ?= $(GITHUB_REPOSITORY).wiki.git
+
 YEAR_ARG = $(if $(YEAR),--year $(YEAR))
 MONTH_ARG = $(if $(MONTH),--month $(MONTH))
 MEMBER_ARG = $(if $(MEMBER),--member $(MEMBER))
@@ -45,7 +53,7 @@ export PROTON_USERNAME PROTON_PASSWORD PROTON_TOTP PROTON_TOTP_CODE PROTON_MAILB
 export SMTP_HOST SMTP_PORT SMTP_TLS SMTP_TLS_VERIFY SMTP_USER SMTP_PASSWORD
 export BRIDGE_BIN BRIDGE_DATA BRIDGE_VERSION
 
-.PHONY: install install-system install-rclone lint test coverage drive-login fetch-recipients generate send run archive bridge-install bridge-setup bridge-login bridge-up bridge-creds bridge-down check-no-pii clean
+.PHONY: install install-system install-rclone lint test coverage drive-login fetch-recipients generate send run archive bridge-install bridge-setup bridge-login bridge-up bridge-creds bridge-down calendar-fetch calendar-render calendar-publish check-no-pii clean
 
 install: install-system
 	$(UV) sync
@@ -140,6 +148,35 @@ bridge-up:
 
 bridge-down:
 	@pkill -f 'protonmail/bridge/bridge --noninteractiv[e]' || true
+
+# Public calendar: Proton Calendar share link -> markdown -> repo wiki.
+# One-way sync (Proton -> wiki); see CALENDAR_PLAN.md for the full plan.
+
+# Download the shared calendar ICS (URL from .env or the environment)
+calendar-fetch:
+	@mkdir -p $(WORK_DIR)
+	@set -a; [ -f .env ] && source .env; set +a; \
+		curl -fsSL "$$CALENDAR_ICS_URL" -o $(CALENDAR_ICS_FILE) && \
+		echo "fetched $(CALENDAR_ICS_FILE)"
+
+# Render the rolling 12-month markdown page from the fetched ICS
+calendar-render: calendar-fetch
+	$(PY) src/calendar_main.py --ics $(CALENDAR_ICS_FILE) --out $(CALENDAR_OUT)
+
+# Push the rendered page to the repository wiki as Home.md.
+# CI provides GITHUB_TOKEN and GITHUB_REPOSITORY automatically; locally set
+# GITHUB_TOKEN (a PAT with repo scope) and GITHUB_REPOSITORY=owner/repo.
+# NOTE: the wiki git repo only exists after the first page has been created
+# once via the web UI.
+calendar-publish: calendar-render
+	@rm -rf $(CALENDAR_WIKI_DIR)
+	git clone "https://x-access-token:$$GITHUB_TOKEN@github.com/$(CALENDAR_WIKI_REPO)" $(CALENDAR_WIKI_DIR)
+	cp $(CALENDAR_OUT) $(CALENDAR_WIKI_DIR)/Home.md
+	git -C $(CALENDAR_WIKI_DIR) add Home.md
+	git -C $(CALENDAR_WIKI_DIR) -c user.name="github-actions[bot]" \
+		-c user.email="github-actions[bot]@users.noreply.github.com" \
+		commit -m "Update calendar (nightly sync from Proton Calendar)" || echo 'no changes'
+	git -C $(CALENDAR_WIKI_DIR) push
 
 # Fail the build if recipient/invoice/credential data would enter the repo
 check-no-pii:
