@@ -1,10 +1,13 @@
 name: CI
 
-# Code changes only: lint + test on every push and pull request.
+# Code changes only: lint + test on pull requests and on pushes to main.
+# push is restricted to main: an unfiltered push trigger would run CI twice
+# for every branch push that has an open PR (push + pull_request events).
 # The invoice workflow (invoice.yml) runs on a monthly schedule and manual
 # dispatch only - it must never run on push.
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
