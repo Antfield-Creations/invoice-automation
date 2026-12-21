@@ -31,6 +31,15 @@ CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/invoice-automation"
 mkdir -p "$CACHE_DIR"
 
 RAW="$CACHE_DIR/bridge-info-raw.txt"
+
+# Precheck: the binary must start at all (a missing system library kills the
+# CLI silently otherwise, which surfaces only as a broken pipe below).
+if ! env LD_LIBRARY_PATH="$(dirname "$BRIDGE_BIN")" HOME="$BRIDGE_DATA" "$BRIDGE_BIN" --version > /dev/null 2>&1; then
+  echo "bridge binary $BRIDGE_BIN failed to start (missing system libraries?)" >&2
+  env LD_LIBRARY_PATH="$(dirname "$BRIDGE_BIN")" HOME="$BRIDGE_DATA" "$BRIDGE_BIN" --version 2>&1 | tail -5 >&2 || true
+  exit 1
+fi
+
 # Fake a pty so the CLI uses its prompt flow instead of launching a browser.
 # login (re)unlocks the mailbox in this process; info then prints the local
 # IMAP/SMTP credentials.
@@ -61,5 +70,10 @@ if [ "${#USERS[@]}" -ge 2 ] && [ "${#PASSES[@]}" -ge 2 ]; then
   printf 'BRIDGE_SMTP_PASS=%s\n' "${PASSES[1]}"
 else
   echo "could not parse bridge credentials from $RAW" >&2
+  # Dump the CLI output (redacted) so CI logs show the actual failure reason.
+  # Masks the typed username/password/TOTP echo and the generated credentials.
+  echo "--- redacted bridge CLI output (tail) ---" >&2
+  tail -60 "$RAW" | tr -d '\000\b' | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' | tr -s '\r' '\n' \
+    | sed -E 's/(Username|Password|Two factor code):.*/\1: ***/' >&2
   exit 1
 fi
