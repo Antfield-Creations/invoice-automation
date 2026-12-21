@@ -1,0 +1,41 @@
+name: Calendar
+
+# One-way sync: Proton Calendar (share link) -> repository wiki Home.md.
+# See CALENDAR_PLAN.md. Runs nightly; never touches member/invoice data.
+on:
+  schedule:
+    # every night, 04:15 UTC
+    - cron: '15 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write  # required to push to the repository wiki
+
+jobs:
+  calendar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Render the 12-month calendar page
+        run: make calendar-render
+        env:
+          # The Proton Calendar share link (embeds a PassphraseKey: secret!)
+          CALENDAR_ICS_URL: ${{ secrets.CALENDAR_ICS_URL }}
+
+      - name: Publish to the repository wiki
+        run: make calendar-publish
+        env:
+          CALENDAR_ICS_URL: ${{ secrets.CALENDAR_ICS_URL }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+
+      - name: Guard - no PII in the repository
+        run: make check-no-pii

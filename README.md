@@ -86,6 +86,27 @@ Run `make bridge-creds` before `make bridge-up` (Bridge allows a single
 instance; the CLI needs the lock for login+info). The daemon re-unlocks the
 mailbox from the keychain, so the printed credentials stay valid.
 
+## Public calendar (wiki sync)
+
+Proton Calendar has no public web view, but offers a read-only **share link**
+that serves plaintext iCalendar. A nightly workflow (`.github/workflows/calendar.yml`)
+fetches that ICS, renders a rolling 12-month overview as markdown and pushes it
+to the repository wiki (`Home.md`). One-way only: Proton → wiki. See
+`CALENDAR_PLAN.md` for the full plan and decisions.
+
+```shell
+make calendar-render    # fetch ICS + render ~/.cache/invoice-automation/calendar.md
+make calendar-publish  # push the page to the repo wiki as Home.md (needs GITHUB_TOKEN)
+```
+
+- The share URL is a **secret** (`CALENDAR_ICS_URL` in `.env` / GitHub secrets)
+  — it embeds a `PassphraseKey`. Never commit or log it.
+- Only event title + time + duration are published; attendees, descriptions and
+  locations are stripped. Pending invitations render as fully booked.
+- Recurring events are expanded across the whole 12-month window.
+- The wiki git repo only exists after the first wiki page is created once via
+  the web UI; create `Home.md` manually once before the first workflow run.
+
 ## Authentication (Proton)
 
 CI reads credentials from **GitHub repository secrets** (masked in logs, never
