@@ -27,6 +27,13 @@ on:
 permissions:
   contents: read
 
+# Serialize invoice runs: a manual dispatch overlapping the monthly schedule
+# (or two dispatches) must not send the invoice batch twice. A second trigger
+# queues instead of running in parallel.
+concurrency:
+  group: invoice-run
+  cancel-in-progress: false
+
 jobs:
   invoice:
     runs-on: ubuntu-latest
