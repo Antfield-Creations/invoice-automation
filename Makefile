@@ -56,6 +56,9 @@ install-system:
 	sudo apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libharfbuzz-subset0
 	# LibreOffice renders the .odt invoice template to PDF
 	sudo apt-get install -y --no-install-recommends libreoffice-writer
+	# Runtime libraries linked by the Proton Mail Bridge binary (extracted .deb;
+	# a bare CI runner lacks these and the binary fails to start)
+	sudo apt-get install -y libsecret-1-0 libfido2-1 libcbor0.10 libudev1
 
 install-rclone:
 	curl -fsSL "$(RCLONE_URL)" -o /tmp/rclone.zip
