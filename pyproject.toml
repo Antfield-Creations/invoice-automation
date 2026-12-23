@@ -15,6 +15,7 @@ dependencies = [
     "odfpy==1.4.1",                  # reads the members spreadsheet .ods export (src/invoice_automation/recipients.py)
     "pyyaml==6.0.4",                 # loads config.yaml (src/invoice_automation/config.py)
     "recurring-ical-events==3.10.3", # parse series of recurring calendar events
+    "tenacity==9.2.1",               # retry with backoff for Bridge/rclone auth (src/invoice_automation/bridge.py, drive.py)
     "weasyprint==70.0",              # HTML -> PDF invoice rendering (src/invoice_automation/render.py); needs system pango libs, see `make install-system`
 ]
 
@@ -30,7 +31,7 @@ testpaths = ["tests"]
 
 [tool.coverage.run]
 # entry-point shims; exercised via subprocess in tests/test_main.py / tests/test_calendar.py
-omit = ["src/main.py", "src/calendar_main.py"]
+omit = ["src/main.py", "src/calendar_main.py", "src/bridge_main.py", "src/bridge_login_main.py", "src/drive_main.py"]
 
 [tool.ruff]
 src = ["src"]

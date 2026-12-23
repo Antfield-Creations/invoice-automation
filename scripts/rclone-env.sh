@@ -12,9 +12,11 @@
 # secret — do not commit it or store it in the CI cache; each CI run does one
 # fresh 2FA auth instead.
 #
+# Remote creation and session check logic lives in src/invoice_automation/drive.py
+# (with tenacity retries); this script handles env sourcing and delegation.
+#
 # Usage: source scripts/rclone-env.sh [--check]
-#   --check verifies the session with `rclone lsd proton:` (retried: a fresh
-#   2FA auth can transiently fail with Proton error 8002).
+#   --check verifies the session with `rclone lsd proton:` (retried via tenacity)
 set -a
 [ -f .env ] && source .env
 set +a
@@ -23,27 +25,11 @@ set +a
 : "${PROTON_PASSWORD:?set PROTON_PASSWORD}"
 : "${PROTON_TOTP_SECRET:?set PROTON_TOTP_SECRET}"
 
-if ! rclone listremotes 2>/dev/null | grep -qx 'proton:'; then
-  rclone config create proton protondrive \
-    username "$PROTON_USERNAME" \
-    password "$(rclone obscure "$PROTON_PASSWORD")" \
-    otp_secret_key "$(rclone obscure "${PROTON_TOTP_SECRET// /}")"
-fi
+_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if [ "${1:-}" = "--check" ]; then
-  ok=
-  for attempt in 1 2 3; do
-    if rclone lsd proton: > /dev/null 2>&1; then
-      ok=1
-      break
-    fi
-    echo "proton drive check failed (attempt $attempt/3)" >&2
-    sleep 5
-  done
-  if [ -n "$ok" ]; then
-    echo 'proton drive session OK'
-  else
-    echo 'proton drive session FAILED' >&2
-    exit 1
-  fi
+  uv run --project "$_SCRIPT_DIR/.." python "$_SCRIPT_DIR/../src/drive_main.py" --check
+else
+  uv run --project "$_SCRIPT_DIR/.." python "$_SCRIPT_DIR/../src/drive_main.py"
 fi
+unset _SCRIPT_DIR
