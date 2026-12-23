@@ -83,16 +83,15 @@ lint:
 	$(PY) -m ruff check src tests
 
 test:
-	$(PY) -m pytest -q
+	$(PY) -m pytest -q tests/unit/
 
 coverage:
 	$(PY) -m pytest -q --cov=invoice_automation --cov-report=term-missing
 
-# End-to-end dry-run integration test: runs src/main.py as a subprocess
-# with real files (config, CSV, HTML template) through the full pipeline.
-# No SMTP or Drive access (--dry-run --no-archive, no drive config section).
+# End-to-end integration tests: full pipeline via subprocess (invoice) and
+# pexpect against a fake Bridge CLI (bridge). No real credentials needed.
 integration-test:
-	$(PY) -m pytest -q tests/test_integration.py -v
+	$(PY) -m pytest -q tests/integration/ -v
 
 # Verify the rclone protondrive session (username + password + TOTP secret;
 # the session token is persisted in ~/.config/rclone/rclone.conf)

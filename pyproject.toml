@@ -31,8 +31,12 @@ dev = [
 testpaths = ["tests"]
 
 [tool.coverage.run]
-# entry-point shims; exercised via subprocess in tests/test_main.py / tests/test_calendar.py
+# entry-point shims; exercised via subprocess in tests/unit/test_main.py / tests/unit/test_calendar.py
 omit = ["src/main.py", "src/calendar_main.py", "src/bridge_main.py", "src/bridge_login_main.py", "src/drive_main.py"]
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true
 
 [tool.ruff]
 src = ["src"]

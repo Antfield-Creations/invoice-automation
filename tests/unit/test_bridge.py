@@ -253,7 +253,7 @@ def test_run_cli_session_timeout_raises_credentials_not_found(monkeypatch, tmp_p
         def sendline(self, *a):
             pass
 
-        def close(self):
+        def close(self, force=False):
             pass
 
     monkeypatch.setattr(pexpect, 'spawn', FakeSpawn)
