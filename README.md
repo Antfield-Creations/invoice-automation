@@ -140,9 +140,10 @@ for sending — revocable and scoped to mail only.
 ## Testing
 
 ```shell
-make test        # pytest
-make coverage    # pytest with coverage report
-make lint        # ruff
+make test              # pytest (unit tests)
+make integration-test  # end-to-end dry-run pipeline (subprocess, real files)
+make coverage          # pytest with coverage report
+make lint              # ruff
 ```
 
 ## Layout
@@ -150,15 +151,22 @@ make lint        # ruff
 ```
 src/
   main.py           # entry point: uv run python src/main.py
+  bridge_main.py    # entry point: Bridge login + print SMTP/IMAP credentials
+  bridge_login_main.py  # entry point: one-time Bridge CLI login
+  drive_main.py     # entry point: rclone remote ensure + session check
   invoice_automation/
     cli.py          # orchestration: fetch -> generate -> send -> archive
     config.py       # config.yaml loading
     recipients.py   # members spreadsheet parsing, .ods/.csv (never stored in the repo)
     render.py       # ODT (LibreOffice) / HTML (WeasyPrint) -> PDF
     mail.py         # MIME message + SMTP send (attachment named <invoice_id>.pdf)
-    drive.py        # rclone protondrive wrapper (download/upload)
+    drive.py        # rclone protondrive wrapper (download/upload, session check)
+    bridge.py       # Bridge CLI login via pexpect, credential parsing, retries
+    totp.py         # RFC 6238 TOTP computation from base32 secret
+    calendar.py     # ICS parsing + markdown rendering for wiki sync
 templates/invoice.html
 tests/
+  test_integration.py  # end-to-end dry-run pipeline (subprocess)
 Makefile          # all commands used by the workflow
 .github/workflows/invoice.yml
 ```
