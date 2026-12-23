@@ -1,6 +1,6 @@
 [build-system]
 # uv's native build backend: builds and installs the src/invoice_automation package itself
-requires = ["uv_build>=0.13"]
+requires = ["uv_build==0.13.17"]
 build-backend = "uv_build"
 
 [project]
@@ -10,19 +10,19 @@ description = "Automate the boring stuff: monthly recurring invoices for Atelier
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "icalendar>=7.3.3",
-    "jinja2",      # renders HTML invoice templates with recipient/invoice data (src/invoice_automation/render.py)
-    "odfpy",       # reads the members spreadsheet .ods export (src/invoice_automation/recipients.py)
-    "pyyaml",      # loads config.yaml (src/invoice_automation/config.py)
-    "recurring-ical-events>=3.10.3",
-    "weasyprint",  # HTML -> PDF invoice rendering (src/invoice_automation/render.py); needs system pango libs, see `make install-system`
+    "icalendar==7.3.3",              # Parse iCal calendar events
+    "jinja2==3.1.6",                 # renders HTML invoice templates with recipient/invoice data (src/invoice_automation/render.py)
+    "odfpy==1.4.1",                  # reads the members spreadsheet .ods export (src/invoice_automation/recipients.py)
+    "pyyaml==6.0.4",                 # loads config.yaml (src/invoice_automation/config.py)
+    "recurring-ical-events==3.10.3", # parse series of recurring calendar events
+    "weasyprint==70.0",              # HTML -> PDF invoice rendering (src/invoice_automation/render.py); needs system pango libs, see `make install-system`
 ]
 
 [dependency-groups]
 dev = [
-    "pytest",      # test runner for tests/ (`make test`)
-    "pytest-cov",  # coverage measurement (`make coverage`)
-    "ruff",        # linter/formatter checks (`make lint`)
+    "pytest==9.2.0",      # test runner for tests/ (`make test`)
+    "pytest-cov==7.1.0",  # coverage measurement (`make coverage`)
+    "ruff==0.17.6",       # linter/formatter checks (`make lint`)
 ]
 
 [tool.pytest.ini_options]

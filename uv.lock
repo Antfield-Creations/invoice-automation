@@ -773,19 +773,19 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "icalendar", specifier = ">=7.3.3" },
-    { name = "jinja2" },
-    { name = "odfpy" },
-    { name = "pyyaml" },
-    { name = "recurring-ical-events", specifier = ">=3.10.3" },
-    { name = "weasyprint" },
+    { name = "icalendar", specifier = "==7.3.3" },
+    { name = "jinja2", specifier = "==3.1.6" },
+    { name = "odfpy", specifier = "==1.4.1" },
+    { name = "pyyaml", specifier = "==6.0.4" },
+    { name = "recurring-ical-events", specifier = "==3.10.3" },
+    { name = "weasyprint", specifier = "==70.0" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "pytest" },
-    { name = "pytest-cov" },
-    { name = "ruff" },
+    { name = "pytest", specifier = "==9.2.0" },
+    { name = "pytest-cov", specifier = "==7.1.0" },
+    { name = "ruff", specifier = "==0.17.6" },
 ]
 
 [[package]]
