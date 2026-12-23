@@ -220,7 +220,7 @@ def login_and_get_credentials(config: BridgeConfig, raw_path: Path) -> BridgeCre
         ),
         reraise=True,
     )
-    def _attempt() -> BridgeCredentials:
+    def credentials() -> BridgeCredentials:
         logger.debug('Computing fresh TOTP and starting CLI session...')
         totp = compute_totp(config.totp_secret)
         raw = _run_cli_session(config, totp, raw_path)
@@ -234,4 +234,4 @@ def login_and_get_credentials(config: BridgeConfig, raw_path: Path) -> BridgeCre
         )
         return creds
 
-    return _attempt()
+    return credentials()
