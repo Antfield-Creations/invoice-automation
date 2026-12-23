@@ -7,12 +7,15 @@ Usage:
     uv run python src/drive_main.py --check
 """
 import argparse
-import logging
+import os
 import sys
+
+from loguru import logger
 
 from invoice_automation.drive import DriveAuthError, check_session, ensure_remote
 
-logging.basicConfig(level=logging.INFO, format='%(message)s', stream=sys.stderr)
+logger.remove()
+logger.add(sys.stderr, format='{time:HH:mm:ss} | {level:8} | {message}', level=os.environ.get('LOG_LEVEL', 'INFO'))
 
 
 def main() -> int:
@@ -24,12 +27,11 @@ def main() -> int:
         ensure_remote()
         if args.check:
             check_session()
-            print('proton drive session OK')
     except DriveAuthError as e:
-        print(str(e), file=sys.stderr)
+        logger.error('{}', e)
         return 1
     except KeyError as e:
-        print(f'missing required environment variable: {e}', file=sys.stderr)
+        logger.error('Missing required environment variable: {}', e)
         return 1
 
     return 0

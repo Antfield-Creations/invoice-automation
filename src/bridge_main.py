@@ -8,15 +8,17 @@ Usage:
     uv run python src/bridge_main.py              # print credentials
     uv run python src/bridge_main.py >> "$GITHUB_ENV"  # in CI
 """
-import logging
 import os
 import sys
 from pathlib import Path
 
+from loguru import logger
+
 from invoice_automation.bridge import BridgeConfig, BridgeError, CredentialsNotFoundError, login_and_get_credentials
 
-logging.basicConfig(level=logging.INFO, format='%(message)s', stream=sys.stderr)
-logger = logging.getLogger(__name__)
+# Log to stderr with a clean format (stdout is reserved for NAME=value output).
+logger.remove()
+logger.add(sys.stderr, format='{time:HH:mm:ss} | {level:8} | {message}', level=os.environ.get('LOG_LEVEL', 'INFO'))
 
 
 def main() -> int:
@@ -27,16 +29,13 @@ def main() -> int:
     try:
         config = BridgeConfig.from_env()
     except KeyError as e:
-        print(f'missing required environment variable: {e}', file=sys.stderr)
+        logger.error('Missing required environment variable: {}', e)
         return 1
 
     try:
         creds = login_and_get_credentials(config, raw_path)
-    except BridgeError as e:
-        print(str(e), file=sys.stderr)
-        return 1
-    except CredentialsNotFoundError as e:
-        print(str(e), file=sys.stderr)
+    except (BridgeError, CredentialsNotFoundError) as e:
+        logger.error('{}', e)
         return 1
 
     sys.stdout.write(creds.to_env_lines())

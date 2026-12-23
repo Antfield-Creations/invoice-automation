@@ -14,15 +14,13 @@ a few attempts in a short window.
 Used to fetch the members CSV and to archive generated invoices in Proton
 Drive. Member data never enters the git repository.
 """
-import logging
 import os
 import subprocess
 from pathlib import Path
 from typing import List
 
-from tenacity import before_sleep_log, retry, stop_after_attempt, wait_fixed
-
-logger = logging.getLogger(__name__)
+from loguru import logger
+from tenacity import retry, stop_after_attempt, wait_fixed
 
 CLI = 'rclone'
 REMOTE = 'proton'
@@ -56,7 +54,9 @@ def ensure_remote() -> None:
     """
     existing = _run(['listremotes']).splitlines()
     if f'{REMOTE}:' in existing:
+        logger.debug('rclone remote "{}" already configured', REMOTE)
         return
+    logger.info('Creating rclone remote "{}" (protondrive backend)...', REMOTE)
     username = os.environ['PROTON_USERNAME']
     password = os.environ['PROTON_PASSWORD']
     totp_secret = os.environ['PROTON_TOTP_SECRET'].replace(' ', '')
@@ -68,17 +68,23 @@ def ensure_remote() -> None:
         'password', obscure_pw,
         'otp_secret_key', obscure_totp,
     ])
+    logger.success('rclone remote "{}" created', REMOTE)
 
 
 @retry(
     stop=stop_after_attempt(3),
     wait=wait_fixed(5),
-    before_sleep=before_sleep_log(logger, logging.WARNING),
+    before_sleep=lambda rs: logger.warning(
+        'Drive session check attempt {}/3 failed: {}. Retrying in 5s...',
+        rs.attempt_number, rs.outcome.exception(),
+    ),
     reraise=True,
 )
 def _check_session() -> None:
+    logger.debug('Checking Proton Drive session: rclone lsd {}:', REMOTE)
     if not _run_ok(['lsd', f'{REMOTE}:']):
         raise DriveAuthError('proton drive session check failed')
+    logger.debug('Proton Drive session OK')
 
 
 def check_session() -> None:
@@ -87,10 +93,13 @@ def check_session() -> None:
     A fresh 2FA auth can transiently fail with Proton error 8002; retries
     run on a warm session.
     """
+    logger.info('Verifying Proton Drive session...')
     ensure_remote()
     try:
         _check_session()
+        logger.success('Proton Drive session verified')
     except DriveAuthError:
+        logger.error('Proton Drive session FAILED after retries')
         raise DriveAuthError('proton drive session FAILED after retries') from None
 
 

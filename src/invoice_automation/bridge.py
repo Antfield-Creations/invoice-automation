@@ -11,7 +11,6 @@ All retry logic uses tenacity. The shell scripts under scripts/ are thin
 wrappers around this module.
 """
 import io
-import logging
 import os
 import re
 import subprocess
@@ -19,11 +18,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pexpect
-from tenacity import before_sleep_log, retry, stop_after_attempt, wait_fixed
+from loguru import logger
+from tenacity import retry, stop_after_attempt, wait_fixed
 
 from .totp import compute_totp
-
-logger = logging.getLogger(__name__)
 
 
 class BridgeError(Exception):
@@ -132,11 +130,14 @@ def check_binary(config: BridgeConfig) -> None:
     A missing system library kills the CLI silently, which would otherwise
     surface only as a broken pipe during login.
     """
+    logger.debug('Checking bridge binary: {}', config.bin_path)
     env = {**os.environ, 'LD_LIBRARY_PATH': str(Path(config.bin_path).parent), 'HOME': config.data_dir}
     result = subprocess.run([config.bin_path, '--version'], capture_output=True, text=True, env=env)
     if result.returncode != 0:
         tail = '\n'.join((result.stderr or result.stdout).splitlines()[-5:])
+        logger.error('Bridge binary check failed: {}', config.bin_path)
         raise BridgeError(f'bridge binary {config.bin_path} failed to start (missing system libraries?):\n{tail}')
+    logger.debug('Bridge binary OK: {}', result.stdout.strip())
 
 
 def _run_cli_session(config: BridgeConfig, totp: str, raw_path: Path) -> str:
@@ -150,6 +151,7 @@ def _run_cli_session(config: BridgeConfig, totp: str, raw_path: Path) -> str:
 
     Raises CredentialsNotFoundError on timeout or EOF (triggers tenacity retry).
     """
+    logger.debug('Spawning bridge CLI: {} --cli', config.bin_path)
     env = {
         **os.environ,
         'LD_LIBRARY_PATH': str(Path(config.bin_path).parent),
@@ -162,23 +164,30 @@ def _run_cli_session(config: BridgeConfig, totp: str, raw_path: Path) -> str:
     )
     child.logfile = log
     try:
+        logger.debug('Waiting for initial prompt...')
         child.expect('>>> ')
+        logger.debug('Sending login command for {}', config.username)
         child.sendline('login')
         child.expect([r'Username:', r'Email:', r'login:', r'username:'])
         child.sendline(config.username)
         child.expect([r'Password:', r'password:'])
         child.sendline(config.password)
+        logger.debug('Waiting for 2FA prompt...')
         child.expect([r'Two.factor', r'2FA', r'TOTP', r'code:', r'Authenticator', r'authenticator'])
         child.sendline(totp)
         # Wait for login to complete — cold profile can be slow (update check).
+        logger.debug('Waiting for login to complete (timeout: {}s)...', config.login_wait)
         child.expect('>>> ', timeout=config.login_wait)
+        logger.debug('Login complete, requesting info for {}', config.username)
         child.sendline(f'info {config.username}')
         child.expect('>>> ', timeout=config.info_wait)
         child.sendline('exit')
         child.expect(pexpect.EOF, timeout=5)
+        logger.debug('CLI session completed')
     except (pexpect.TIMEOUT, pexpect.EOF) as e:
         raw = log.getvalue()
         raw_path.write_text(raw)
+        logger.error('CLI session failed: {}. Raw output: {}', e, raw_path)
         raise CredentialsNotFoundError(
             f'Bridge CLI session failed: {e} (raw: {raw_path})'
         ) from e
@@ -187,6 +196,7 @@ def _run_cli_session(config: BridgeConfig, totp: str, raw_path: Path) -> str:
 
     raw = log.getvalue()
     raw_path.write_text(raw)
+    logger.debug('CLI session output written to {}', raw_path)
     return raw
 
 
@@ -198,21 +208,30 @@ def login_and_get_credentials(config: BridgeConfig, raw_path: Path) -> BridgeCre
     auth error 8002). Retries run on a warm profile. The TOTP is computed
     fresh on every attempt.
     """
+    logger.info('Starting Bridge login for {} (max {} attempts)', config.username, config.max_attempts)
     check_binary(config)
 
     @retry(
         stop=stop_after_attempt(config.max_attempts),
         wait=wait_fixed(5),
-        before_sleep=before_sleep_log(logger, logging.WARNING),
+        before_sleep=lambda rs: logger.warning(
+            'Attempt {}/{} failed: {}. Retrying in 5s...',
+            rs.attempt_number, config.max_attempts, rs.outcome.exception(),
+        ),
         reraise=True,
     )
     def _attempt() -> BridgeCredentials:
+        logger.debug('Computing fresh TOTP and starting CLI session...')
         totp = compute_totp(config.totp_secret)
         raw = _run_cli_session(config, totp, raw_path)
         creds = parse_credentials(raw)
         if creds is None:
-            logger.warning('no credentials parsed; redacted output:\n%s', redact_output(raw)[-2000:])
+            logger.warning('No credentials parsed from CLI output. Redacted output:\n{}', redact_output(raw)[-2000:])
             raise CredentialsNotFoundError(f'no credentials parsed (raw: {raw_path})')
+        logger.success(
+            'Bridge credentials obtained: IMAP={}, SMTP={}',
+            creds.imap_user, creds.smtp_user,
+        )
         return creds
 
     return _attempt()

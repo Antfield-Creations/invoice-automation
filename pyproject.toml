@@ -12,6 +12,7 @@ requires-python = ">=3.10"
 dependencies = [
     "icalendar==7.3.3",              # Parse iCal calendar events
     "jinja2==3.1.6",                 # renders HTML invoice templates with recipient/invoice data (src/invoice_automation/render.py)
+    "loguru==0.8.0",                 # structured logging with context (src/invoice_automation/bridge.py, drive.py)
     "odfpy==1.4.1",                  # reads the members spreadsheet .ods export (src/invoice_automation/recipients.py)
     "pexpect==4.9.0",                # pty spawn + expect() for Bridge CLI login (src/invoice_automation/bridge.py)
     "pyyaml==6.0.4",                 # loads config.yaml (src/invoice_automation/config.py)
