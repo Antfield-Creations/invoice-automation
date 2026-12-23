@@ -12,7 +12,6 @@ wrappers around this module.
 """
 import io
 import os
-import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -79,51 +78,6 @@ class BridgeCredentials:
         )
 
 
-def _strip_ansi(text: str) -> str:
-    """Remove ANSI escape sequences, null bytes, backspaces; normalise CR to LF.
-
-    Bridge's CLI output arrives through a pty (spawned by pexpect), which
-    injects terminal control characters into the stream: ANSI colour codes,
-    null bytes, backspace characters from readline editing, and carriage
-    returns instead of newlines. Without stripping these, the credential
-    parsing regexes in parse_credentials() would fail to match real output
-    lines. Empty lines are also dropped so that pty echo artifacts (blank
-    prompt lines) don't interfere with line-based parsing.
-    """
-    text = text.replace('\x00', '').replace('\x08', '')
-    text = re.sub(r'\x1b\[[0-9;]*[a-zA-Z]', '', text)
-    text = text.replace('\r', '\n')
-    lines = [line for line in text.split('\n') if line.strip()]
-    return '\n'.join(lines)
-
-
-def parse_credentials(raw: str) -> BridgeCredentials | None:
-    """Parse Bridge CLI `info` output into IMAP/SMTP credentials.
-
-    The info block lists Username/Password twice (IMAP block first, SMTP
-    second). Real output lines start at column 0 with two spaces after the
-    colon; pty echo fragments carry a ">>> " prompt prefix or single space.
-    Returns None when fewer than two credential pairs are found.
-    """
-    clean = _strip_ansi(raw)
-    users = re.findall(r'^Username:  (\S+)', clean, re.MULTILINE)
-    passes = re.findall(r'^Password:  (\S+)', clean, re.MULTILINE)
-    if len(users) < 2 or len(passes) < 2:
-        return None
-    return BridgeCredentials(
-        imap_user=users[0],
-        imap_pass=passes[0],
-        smtp_user=users[1],
-        smtp_pass=passes[1],
-    )
-
-
-def redact_output(raw: str) -> str:
-    """Redact secrets from raw CLI output for safe logging."""
-    clean = _strip_ansi(raw)
-    return re.sub(r'(Username|Password|Two factor code):.*', r'\1: ***', clean)
-
-
 def check_binary(config: BridgeConfig) -> None:
     """Precheck that the bridge binary starts (raises BridgeError on failure).
 
@@ -140,22 +94,27 @@ def check_binary(config: BridgeConfig) -> None:
     logger.debug('Bridge binary OK: {}', result.stdout.strip())
 
 
-def _run_cli_session(config: BridgeConfig, totp: str, raw_path: Path) -> str:
-    """Run one login+info CLI session via pexpect, returning raw output.
+def _run_cli_session(config: BridgeConfig, totp: str, raw_path: Path) -> BridgeCredentials:
+    """Run one login+info CLI session via pexpect, returning parsed credentials.
 
-    pexpect spawns the Bridge CLI under a pty and matches prompt patterns with
-    expect(). login_wait and info_wait are used as expect() timeouts: a cold
-    profile can take minutes to reach the 2FA prompt, so the timeout must be
-    generous. All output is captured via child.logfile and written to raw_path
-    for debugging.
+    Uses pexpect capture groups to extract credentials directly from the
+    output stream — no post-hoc regex parsing. TERM=dumb is set to suppress
+    ANSI color codes. Whitespace is matched with \\s+ to tolerate formatting
+    changes in Bridge's output.
 
-    Raises CredentialsNotFoundError on timeout or EOF (triggers tenacity retry).
+    Raw output is still captured via child.logfile and written to raw_path
+    for debugging failed attempts.
+
+    Raises CredentialsNotFoundError on timeout, EOF, or missing credentials
+    (triggers tenacity retry).
     """
-    logger.debug('Spawning bridge CLI: {} --cli', config.bin_path)
+    logger.debug('Spawning bridge CLI: {} --cli (TERM=dumb)', config.bin_path)
     env = {
         **os.environ,
         'LD_LIBRARY_PATH': str(Path(config.bin_path).parent),
         'HOME': config.data_dir,
+        'TERM': 'dumb',
+        'NO_COLOR': '1',
     }
     log = io.StringIO()
     child = pexpect.spawn(
@@ -178,8 +137,23 @@ def _run_cli_session(config: BridgeConfig, totp: str, raw_path: Path) -> str:
         # Wait for login to complete — cold profile can be slow (update check).
         logger.debug('Waiting for login to complete (timeout: {}s)...', config.login_wait)
         child.expect('>>> ', timeout=config.login_wait)
-        logger.debug('Login complete, requesting info for {}', config.username)
+
+        # Extract credentials using pexpect capture groups.
+        # \s+ tolerates any whitespace (1 space, 2 spaces, tabs) — stable
+        # against formatting changes in Bridge's output.
+        logger.debug('Requesting info for {}', config.username)
         child.sendline(f'info {config.username}')
+
+        # IMAP block first, then SMTP block.
+        child.expect(r'Username:\s+(\S+)')
+        imap_user = child.match.group(1)
+        child.expect(r'Password:\s+(\S+)')
+        imap_pass = child.match.group(1)
+        child.expect(r'Username:\s+(\S+)')
+        smtp_user = child.match.group(1)
+        child.expect(r'Password:\s+(\S+)')
+        smtp_pass = child.match.group(1)
+
         child.expect('>>> ', timeout=config.info_wait)
         child.sendline('exit')
         child.expect(pexpect.EOF, timeout=5)
@@ -197,7 +171,15 @@ def _run_cli_session(config: BridgeConfig, totp: str, raw_path: Path) -> str:
     raw = log.getvalue()
     raw_path.write_text(raw)
     logger.debug('CLI session output written to {}', raw_path)
-    return raw
+
+    creds = BridgeCredentials(
+        imap_user=imap_user,
+        imap_pass=imap_pass,
+        smtp_user=smtp_user,
+        smtp_pass=smtp_pass,
+    )
+    logger.success('Credentials extracted: IMAP={}, SMTP={}', imap_user, smtp_user)
+    return creds
 
 
 def login_and_get_credentials(config: BridgeConfig, raw_path: Path) -> BridgeCredentials:
@@ -220,18 +202,9 @@ def login_and_get_credentials(config: BridgeConfig, raw_path: Path) -> BridgeCre
         ),
         reraise=True,
     )
-    def credentials() -> BridgeCredentials:
+    def _attempt() -> BridgeCredentials:
         logger.debug('Computing fresh TOTP and starting CLI session...')
         totp = compute_totp(config.totp_secret)
-        raw = _run_cli_session(config, totp, raw_path)
-        creds = parse_credentials(raw)
-        if creds is None:
-            logger.warning('No credentials parsed from CLI output. Redacted output:\n{}', redact_output(raw)[-2000:])
-            raise CredentialsNotFoundError(f'no credentials parsed (raw: {raw_path})')
-        logger.success(
-            'Bridge credentials obtained: IMAP={}, SMTP={}',
-            creds.imap_user, creds.smtp_user,
-        )
-        return creds
+        return _run_cli_session(config, totp, raw_path)
 
-    return credentials()
+    return _attempt()

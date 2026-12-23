@@ -42,6 +42,8 @@ def main() -> int:
         **os.environ,
         'LD_LIBRARY_PATH': str(Path(config.bin_path).parent),
         'HOME': config.data_dir,
+        'TERM': 'dumb',
+        'NO_COLOR': '1',
     }
     child = pexpect.spawn(
         config.bin_path, ['--cli'],

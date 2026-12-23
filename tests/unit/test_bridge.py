@@ -1,4 +1,4 @@
-"""Tests for bridge.py: credential parsing, redaction, config, retry logic."""
+"""Tests for bridge.py: config, credentials, binary check, retry logic."""
 import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -12,87 +12,7 @@ from invoice_automation.bridge import (
     CredentialsNotFoundError,
     check_binary,
     login_and_get_credentials,
-    parse_credentials,
-    redact_output,
 )
-
-# --- parse_credentials ---
-
-VALID_OUTPUT = """\
-Username:  imap_user_123
-Password:  imap_pass_abc
-Username:  smtp_user_456
-Password:  smtp_pass_def
-"""
-
-
-def test_parse_credentials_valid():
-    creds = parse_credentials(VALID_OUTPUT)
-    assert creds is not None
-    assert creds.imap_user == 'imap_user_123'
-    assert creds.imap_pass == 'imap_pass_abc'
-    assert creds.smtp_user == 'smtp_user_456'
-    assert creds.smtp_pass == 'smtp_pass_def'
-
-
-def test_parse_credentials_with_ansi_and_control_chars():
-    raw = (
-        '\x00\x1b[0;32mUsername:  imap_user_123\x1b[0m\r\n'
-        '\x08Password:  imap_pass_abc\r\n'
-        'Username:  smtp_user_456\r\n'
-        'Password:  smtp_pass_def\r\n'
-    )
-    creds = parse_credentials(raw)
-    assert creds is not None
-    assert creds.imap_user == 'imap_user_123'
-    assert creds.smtp_pass == 'smtp_pass_def'
-
-
-def test_parse_credentials_ignores_pty_echo_fragments():
-    # pty echo lines have ">>> " prefix or single space after colon — must not match.
-    raw = """\
->>> Username: imap_user_123
-Username: imap_user_123
-Username:  imap_user_123
-Password:  imap_pass_abc
-Username:  smtp_user_456
-Password:  smtp_pass_def
-"""
-    creds = parse_credentials(raw)
-    assert creds is not None
-    assert creds.imap_user == 'imap_user_123'
-
-
-def test_parse_credentials_returns_none_when_insufficient():
-    assert parse_credentials('Username:  only_one\nPassword:  only_one_pass\n') is None
-    assert parse_credentials('') is None
-    assert parse_credentials('no credentials here') is None
-
-
-def test_parse_credentials_returns_none_with_only_one_pair():
-    raw = 'Username:  user\nPassword:  pass\n'
-    assert parse_credentials(raw) is None
-
-
-# --- redact_output ---
-
-
-def test_redact_output_masks_secrets():
-    raw = 'Username:  secret_user\nPassword:  secret_pass\nTwo factor code: 123456\n'
-    redacted = redact_output(raw)
-    assert 'secret_user' not in redacted
-    assert 'secret_pass' not in redacted
-    assert '123456' not in redacted
-    assert 'Username: ***' in redacted
-    assert 'Password: ***' in redacted
-
-
-def test_redact_output_strips_ansi():
-    raw = '\x1b[0;31mUsername:  secret\x1b[0m\n'
-    redacted = redact_output(raw)
-    assert '\x1b' not in redacted
-    assert 'secret' not in redacted
-
 
 # --- BridgeConfig ---
 
@@ -190,9 +110,13 @@ def test_check_binary_failure_raises(monkeypatch):
 
 def test_login_success_first_attempt(monkeypatch, tmp_path):
     raw_path = tmp_path / 'raw.txt'
+    expected = BridgeCredentials(
+        imap_user='imap_user_123', imap_pass='imap_pass_abc',
+        smtp_user='smtp_user_456', smtp_pass='smtp_pass_def',
+    )
 
     monkeypatch.setattr(subprocess, 'run', lambda *a, **kw: MagicMock(returncode=0, stdout='ok', stderr=''))
-    monkeypatch.setattr('invoice_automation.bridge._run_cli_session', lambda c, t, p: VALID_OUTPUT)
+    monkeypatch.setattr('invoice_automation.bridge._run_cli_session', lambda c, t, p: expected)
 
     creds = login_and_get_credentials(_make_config(), raw_path)
     assert creds.imap_user == 'imap_user_123'
@@ -202,13 +126,17 @@ def test_login_success_first_attempt(monkeypatch, tmp_path):
 def test_login_retries_on_parse_failure(monkeypatch, tmp_path):
     raw_path = tmp_path / 'raw.txt'
     call_count = 0
+    expected = BridgeCredentials(
+        imap_user='imap_user_123', imap_pass='imap_pass_abc',
+        smtp_user='smtp_user_456', smtp_pass='smtp_pass_def',
+    )
 
     def fake_run_cli(config, totp, path):
         nonlocal call_count
         call_count += 1
         if call_count < 3:
-            return 'no credentials here'
-        return VALID_OUTPUT
+            raise CredentialsNotFoundError('no credentials parsed')
+        return expected
 
     monkeypatch.setattr(subprocess, 'run', lambda *a, **kw: MagicMock(returncode=0, stdout='ok', stderr=''))
     monkeypatch.setattr('invoice_automation.bridge._run_cli_session', fake_run_cli)
@@ -222,7 +150,10 @@ def test_login_raises_after_max_attempts(monkeypatch, tmp_path):
     raw_path = tmp_path / 'raw.txt'
 
     monkeypatch.setattr(subprocess, 'run', lambda *a, **kw: MagicMock(returncode=0, stdout='ok', stderr=''))
-    monkeypatch.setattr('invoice_automation.bridge._run_cli_session', lambda c, t, p: 'garbage')
+    monkeypatch.setattr(
+        'invoice_automation.bridge._run_cli_session',
+        lambda c, t, p: (_ for _ in ()).throw(CredentialsNotFoundError('no credentials')),
+    )
 
     with pytest.raises(CredentialsNotFoundError):
         login_and_get_credentials(_make_config(max_attempts=2), raw_path)
