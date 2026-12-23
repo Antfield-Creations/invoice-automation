@@ -185,11 +185,16 @@ calendar-publish: calendar-render
 		commit -m "Update calendar (nightly sync from Proton Calendar)" || echo 'no changes'
 	git -C $(CALENDAR_WIKI_DIR) push
 
-# Fail the build if recipient/invoice/credential data would enter the repo
+# Fail the build if recipient/invoice/credential data would enter the repo.
+# Two checks: (1) PII files tracked in git, (2) email addresses hardcoded in src/.
 check-no-pii:
 	@if git ls-files | grep -E '(^|/)(data|invoices|\.work|out|\.bridge-data)/|(^|/)leden.*\.(csv|ods)$$|credentials'; then \
 		echo 'ERROR: PII or credential files are tracked in the repo'; exit 1; \
-	else echo 'OK: no PII or credential files tracked'; fi
+	fi
+	@if grep -rE '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}' src/ --include='*.py' | grep -v 'example\.com' | grep -v 'localhost'; then \
+		echo 'ERROR: email addresses found in src/ (possible PII leak)'; exit 1; \
+	fi
+	@echo 'OK: no PII or credential files tracked, no emails in src/'
 
 clean:
 	rm -rf $(WORK_DIR) $(OUT_DIR) .pytest_cache .ruff_cache

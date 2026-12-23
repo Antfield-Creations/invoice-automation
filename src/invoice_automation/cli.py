@@ -122,7 +122,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         needle = member.lower()
         recipients = [r for r in recipients if r.email.lower() == needle or r.name.lower() == needle]
         if not recipients:
-            print(f'No member matches {member!r} (tried name and email)', file=sys.stderr)
+            print('No member matches the given name or email', file=sys.stderr)
             return 1
 
     template_path = _resolve_template(args, config)
@@ -140,7 +140,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     log_rows: List[dict] = []
     for index, recipient in enumerate(recipients):
         if not recipient.active and not member:
-            print(f'Skipping inactive member: {recipient.name}')
+            print('Skipping inactive member')
             continue
 
         invoice_id = make_invoice_id(id_prefix, year, month, index)
@@ -178,7 +178,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             'month': month,
             'status': status,
         })
-        print(f'{status}: {invoice_id} -> {recipient.email} ({pdf_path})')
+        print(f'{status}: {invoice_id}')
 
     log_path = _write_log(out_dir, log_rows)
 

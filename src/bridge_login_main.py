@@ -37,7 +37,7 @@ def main() -> int:
     Path(config.data_dir).mkdir(parents=True, exist_ok=True)
     totp = compute_totp(config.totp_secret)
 
-    logger.info('Logging in to Bridge as {}...', config.username)
+    logger.info('Logging in to Bridge...')
     env = {
         **os.environ,
         'LD_LIBRARY_PATH': str(Path(config.bin_path).parent),
