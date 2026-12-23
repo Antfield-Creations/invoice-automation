@@ -9,9 +9,10 @@ Usage:
 """
 import logging
 import os
-import subprocess
 import sys
 from pathlib import Path
+
+import pexpect
 
 from invoice_automation.bridge import BridgeConfig, BridgeError, check_binary
 from invoice_automation.totp import compute_totp
@@ -41,19 +42,29 @@ def main() -> int:
         'LD_LIBRARY_PATH': str(Path(config.bin_path).parent),
         'HOME': config.data_dir,
     }
-    cmd = [
-        'script', '-qec',
-        f'env LD_LIBRARY_PATH={Path(config.bin_path).parent} HOME={config.data_dir} {config.bin_path} --cli',
-        '/dev/null',
-    ]
-    proc = subprocess.Popen(
-        cmd, stdin=subprocess.PIPE, env=env, text=True,
+    child = pexpect.spawn(
+        config.bin_path, ['--cli'],
+        env=env, encoding='utf-8', timeout=config.login_wait,
     )
-    assert proc.stdin is not None
-    proc.stdin.write(f'login\n{config.username}\n{config.password}\n{totp}\n')
-    proc.stdin.flush()
-    proc.wait()
-    return proc.returncode
+    try:
+        child.expect('>>> ')
+        child.sendline('login')
+        child.expect([r'Username:', r'Email:', r'login:', r'username:'])
+        child.sendline(config.username)
+        child.expect([r'Password:', r'password:'])
+        child.sendline(config.password)
+        child.expect([r'Two.factor', r'2FA', r'TOTP', r'code:', r'Authenticator', r'authenticator'])
+        child.sendline(totp)
+        child.expect('>>> ', timeout=config.login_wait)
+        child.sendline('exit')
+        child.expect(pexpect.EOF, timeout=5)
+    except (pexpect.TIMEOUT, pexpect.EOF) as e:
+        print(f'Bridge login failed: {e}', file=sys.stderr)
+        return 1
+    finally:
+        child.close()
+
+    return 0
 
 
 if __name__ == '__main__':

@@ -190,10 +190,9 @@ def test_check_binary_failure_raises(monkeypatch):
 
 def test_login_success_first_attempt(monkeypatch, tmp_path):
     raw_path = tmp_path / 'raw.txt'
-    raw_path.write_text(VALID_OUTPUT)
 
     monkeypatch.setattr(subprocess, 'run', lambda *a, **kw: MagicMock(returncode=0, stdout='ok', stderr=''))
-    monkeypatch.setattr('invoice_automation.bridge._run_cli_session', lambda c, t, p: None)
+    monkeypatch.setattr('invoice_automation.bridge._run_cli_session', lambda c, t, p: VALID_OUTPUT)
 
     creds = login_and_get_credentials(_make_config(), raw_path)
     assert creds.imap_user == 'imap_user_123'
@@ -208,14 +207,11 @@ def test_login_retries_on_parse_failure(monkeypatch, tmp_path):
         nonlocal call_count
         call_count += 1
         if call_count < 3:
-            path.write_text('no credentials here')
-        else:
-            path.write_text(VALID_OUTPUT)
+            return 'no credentials here'
+        return VALID_OUTPUT
 
     monkeypatch.setattr(subprocess, 'run', lambda *a, **kw: MagicMock(returncode=0, stdout='ok', stderr=''))
     monkeypatch.setattr('invoice_automation.bridge._run_cli_session', fake_run_cli)
-    # Speed up retries: no actual sleep.
-    monkeypatch.setattr('time.sleep', lambda s: None)
 
     creds = login_and_get_credentials(_make_config(max_attempts=3), raw_path)
     assert creds.imap_user == 'imap_user_123'
@@ -224,11 +220,9 @@ def test_login_retries_on_parse_failure(monkeypatch, tmp_path):
 
 def test_login_raises_after_max_attempts(monkeypatch, tmp_path):
     raw_path = tmp_path / 'raw.txt'
-    raw_path.write_text('garbage')
 
     monkeypatch.setattr(subprocess, 'run', lambda *a, **kw: MagicMock(returncode=0, stdout='ok', stderr=''))
-    monkeypatch.setattr('invoice_automation.bridge._run_cli_session', lambda c, t, p: None)
-    monkeypatch.setattr('time.sleep', lambda s: None)
+    monkeypatch.setattr('invoice_automation.bridge._run_cli_session', lambda c, t, p: 'garbage')
 
     with pytest.raises(CredentialsNotFoundError):
         login_and_get_credentials(_make_config(max_attempts=2), raw_path)
@@ -241,3 +235,31 @@ def test_login_raises_on_binary_check_failure(monkeypatch, tmp_path):
     )
     with pytest.raises(BridgeError):
         login_and_get_credentials(_make_config(), tmp_path / 'raw.txt')
+
+
+def test_run_cli_session_timeout_raises_credentials_not_found(monkeypatch, tmp_path):
+    """pexpect.TIMEOUT during the session triggers CredentialsNotFoundError."""
+    import pexpect
+
+    raw_path = tmp_path / 'raw.txt'
+
+    class FakeSpawn:
+        def __init__(self, *a, **kw):
+            self.logfile = None
+
+        def expect(self, *a, **kw):
+            raise pexpect.TIMEOUT('timed out')
+
+        def sendline(self, *a):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(pexpect, 'spawn', FakeSpawn)
+    monkeypatch.setattr(subprocess, 'run', lambda *a, **kw: MagicMock(returncode=0, stdout='ok', stderr=''))
+
+    from invoice_automation.bridge import _run_cli_session
+
+    with pytest.raises(CredentialsNotFoundError, match='Bridge CLI session failed'):
+        _run_cli_session(_make_config(), '123456', raw_path)

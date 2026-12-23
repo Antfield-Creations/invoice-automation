@@ -1,22 +1,24 @@
 """Proton Mail Bridge CLI interaction: login, credential parsing, retries.
 
-Bridge's CLI requires a pty (faked via `script -qec`) and an interactive
-login+info session. The mailbox unlock is per-process, so login and info must
-run in the SAME session. On a cold profile the 2FA prompt can take minutes to
-appear, making a TOTP computed at session start stale (Proton auth error
-8002); retries run on a warm profile and reach the prompt within seconds.
+Bridge's CLI is an interactive prompt that requires a pty. We use pexpect to
+spawn it, match prompt patterns with expect(), and capture output. The mailbox
+unlock is per-process, so login and info must run in the SAME session. On a
+cold profile the 2FA prompt can take minutes to appear, making a TOTP computed
+at session start stale (Proton auth error 8002); retries run on a warm profile
+and reach the prompt within seconds.
 
 All retry logic uses tenacity. The shell scripts under scripts/ are thin
 wrappers around this module.
 """
+import io
 import logging
 import os
 import re
 import subprocess
-import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import pexpect
 from tenacity import before_sleep_log, retry, stop_after_attempt, wait_fixed
 
 from .totp import compute_totp
@@ -82,7 +84,7 @@ class BridgeCredentials:
 def _strip_ansi(text: str) -> str:
     """Remove ANSI escape sequences, null bytes, backspaces; normalise CR to LF.
 
-    Bridge's CLI output arrives through a pty (faked via `script -qec`), which
+    Bridge's CLI output arrives through a pty (spawned by pexpect), which
     injects terminal control characters into the stream: ANSI colour codes,
     null bytes, backspace characters from readline editing, and carriage
     returns instead of newlines. Without stripping these, the credential
@@ -137,37 +139,55 @@ def check_binary(config: BridgeConfig) -> None:
         raise BridgeError(f'bridge binary {config.bin_path} failed to start (missing system libraries?):\n{tail}')
 
 
-def _run_cli_session(config: BridgeConfig, totp: str, raw_path: Path) -> None:
-    """Run one login+info CLI session under a pty, writing raw output to raw_path.
+def _run_cli_session(config: BridgeConfig, totp: str, raw_path: Path) -> str:
+    """Run one login+info CLI session via pexpect, returning raw output.
 
-    `script -qec` fakes a pty so Bridge uses its prompt flow instead of
-    launching a browser. Input is written with delays: the login credentials
-    first, then (after the 2FA prompt appears) the info command.
+    pexpect spawns the Bridge CLI under a pty and matches prompt patterns with
+    expect(). login_wait and info_wait are used as expect() timeouts: a cold
+    profile can take minutes to reach the 2FA prompt, so the timeout must be
+    generous. All output is captured via child.logfile and written to raw_path
+    for debugging.
+
+    Raises CredentialsNotFoundError on timeout or EOF (triggers tenacity retry).
     """
     env = {
         **os.environ,
         'LD_LIBRARY_PATH': str(Path(config.bin_path).parent),
         'HOME': config.data_dir,
     }
-    cmd = [
-        'script', '-qec',
-        f'env LD_LIBRARY_PATH={Path(config.bin_path).parent} HOME={config.data_dir} {config.bin_path} --cli',
-        '/dev/null',
-    ]
-    with open(raw_path, 'w') as f:
-        proc = subprocess.Popen(
-            cmd, stdin=subprocess.PIPE, stdout=f, stderr=subprocess.STDOUT, env=env, text=True,
-        )
-        assert proc.stdin is not None
-        proc.stdin.write(f'login\n{config.username}\n{config.password}\n{totp}\n')
-        proc.stdin.flush()
-        time.sleep(config.login_wait)
-        proc.stdin.write(f'info {config.username}\n')
-        proc.stdin.flush()
-        time.sleep(config.info_wait)
-        proc.stdin.write('exit\n')
-        proc.stdin.flush()
-        proc.wait()
+    log = io.StringIO()
+    child = pexpect.spawn(
+        config.bin_path, ['--cli'],
+        env=env, encoding='utf-8', timeout=config.login_wait,
+    )
+    child.logfile = log
+    try:
+        child.expect('>>> ')
+        child.sendline('login')
+        child.expect([r'Username:', r'Email:', r'login:', r'username:'])
+        child.sendline(config.username)
+        child.expect([r'Password:', r'password:'])
+        child.sendline(config.password)
+        child.expect([r'Two.factor', r'2FA', r'TOTP', r'code:', r'Authenticator', r'authenticator'])
+        child.sendline(totp)
+        # Wait for login to complete — cold profile can be slow (update check).
+        child.expect('>>> ', timeout=config.login_wait)
+        child.sendline(f'info {config.username}')
+        child.expect('>>> ', timeout=config.info_wait)
+        child.sendline('exit')
+        child.expect(pexpect.EOF, timeout=5)
+    except (pexpect.TIMEOUT, pexpect.EOF) as e:
+        raw = log.getvalue()
+        raw_path.write_text(raw)
+        raise CredentialsNotFoundError(
+            f'Bridge CLI session failed: {e} (raw: {raw_path})'
+        ) from e
+    finally:
+        child.close()
+
+    raw = log.getvalue()
+    raw_path.write_text(raw)
+    return raw
 
 
 def login_and_get_credentials(config: BridgeConfig, raw_path: Path) -> BridgeCredentials:
@@ -188,8 +208,7 @@ def login_and_get_credentials(config: BridgeConfig, raw_path: Path) -> BridgeCre
     )
     def _attempt() -> BridgeCredentials:
         totp = compute_totp(config.totp_secret)
-        _run_cli_session(config, totp, raw_path)
-        raw = raw_path.read_text()
+        raw = _run_cli_session(config, totp, raw_path)
         creds = parse_credentials(raw)
         if creds is None:
             logger.warning('no credentials parsed; redacted output:\n%s', redact_output(raw)[-2000:])
