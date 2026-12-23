@@ -32,11 +32,8 @@ jobs:
       - name: Lint
         run: make lint
 
-      - name: Test with coverage
+      - name: Test with coverage (unit + integration)
         run: make coverage
-
-      - name: Integration test (dry-run pipeline)
-        run: make integration-test
 
       - name: Guard - no PII in the repository
         run: make check-no-pii
