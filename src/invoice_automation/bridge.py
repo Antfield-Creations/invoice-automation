@@ -80,7 +80,16 @@ class BridgeCredentials:
 
 
 def _strip_ansi(text: str) -> str:
-    """Remove ANSI escape sequences, null bytes, backspaces; normalise CR to LF."""
+    """Remove ANSI escape sequences, null bytes, backspaces; normalise CR to LF.
+
+    Bridge's CLI output arrives through a pty (faked via `script -qec`), which
+    injects terminal control characters into the stream: ANSI colour codes,
+    null bytes, backspace characters from readline editing, and carriage
+    returns instead of newlines. Without stripping these, the credential
+    parsing regexes in parse_credentials() would fail to match real output
+    lines. Empty lines are also dropped so that pty echo artifacts (blank
+    prompt lines) don't interfere with line-based parsing.
+    """
     text = text.replace('\x00', '').replace('\x08', '')
     text = re.sub(r'\x1b\[[0-9;]*[a-zA-Z]', '', text)
     text = text.replace('\r', '\n')
