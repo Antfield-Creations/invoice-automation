@@ -68,14 +68,16 @@ install-system:
 	# a bare CI runner lacks these and the binary fails to start)
 	sudo apt-get install -y libsecret-1-0 libfido2-1 libcbor0.10 libudev1
 
+# Install rclone to ~/.local/bin (no root needed). Skips if already on PATH.
 install-rclone:
-	curl -fsSL "$(RCLONE_URL)" -o /tmp/rclone.zip
-	unzip -o -q /tmp/rclone.zip -d /tmp/rclone-extract
-	if sudo -n true 2>/dev/null; then \
-		sudo install -m 0755 /tmp/rclone-extract/rclone-*-linux-amd64/rclone /usr/local/bin/$(RCLONE); \
-	else \
-		mkdir -p $(HOME)/.local/bin && install -m 0755 /tmp/rclone-extract/rclone-*-linux-amd64/rclone $(HOME)/.local/bin/$(RCLONE); \
-	fi
+	@which $(RCLONE) > /dev/null 2>&1 && echo "rclone already installed: $$(which $(RCLONE))" || { \
+		curl -fsSL "$(RCLONE_URL)" -o /tmp/rclone.zip && \
+		unzip -o -q /tmp/rclone.zip -d /tmp/rclone-extract && \
+		mkdir -p $(HOME)/.local/bin && \
+		install -m 0755 /tmp/rclone-extract/rclone-*-linux-amd64/rclone $(HOME)/.local/bin/$(RCLONE) && \
+		rm -rf /tmp/rclone.zip /tmp/rclone-extract && \
+		echo "rclone installed to $(HOME)/.local/bin/$(RCLONE)"; \
+	}
 
 lint:
 	$(PY) -m ruff check src tests
