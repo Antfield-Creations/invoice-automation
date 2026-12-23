@@ -25,11 +25,10 @@ set +a
 : "${PROTON_PASSWORD:?set PROTON_PASSWORD}"
 : "${PROTON_TOTP_SECRET:?set PROTON_TOTP_SECRET}"
 
-_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
+# The Makefile always runs from the repo root, so relative paths are fine
+# whether this script is sourced or executed.
 if [ "${1:-}" = "--check" ]; then
-  uv run --project "$_SCRIPT_DIR/.." python "$_SCRIPT_DIR/../src/drive_main.py" --check
+  uv run python src/drive_main.py --check
 else
-  uv run --project "$_SCRIPT_DIR/.." python "$_SCRIPT_DIR/../src/drive_main.py"
+  uv run python src/drive_main.py
 fi
-unset _SCRIPT_DIR
