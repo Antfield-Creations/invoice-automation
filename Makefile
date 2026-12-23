@@ -53,7 +53,7 @@ export PROTON_USERNAME PROTON_PASSWORD PROTON_TOTP PROTON_TOTP_CODE PROTON_MAILB
 export SMTP_HOST SMTP_PORT SMTP_TLS SMTP_TLS_VERIFY SMTP_USER SMTP_PASSWORD
 export BRIDGE_BIN BRIDGE_DATA BRIDGE_VERSION
 
-.PHONY: install install-system install-rclone lint test coverage drive-login fetch-recipients generate send run archive bridge-install bridge-setup bridge-login bridge-up bridge-creds bridge-down calendar-fetch calendar-render calendar-publish check-no-pii clean
+.PHONY: install install-system install-rclone lint test coverage integration-test drive-login fetch-recipients generate send run archive bridge-install bridge-setup bridge-login bridge-up bridge-creds bridge-down calendar-fetch calendar-render calendar-publish check-no-pii clean
 
 install: install-system
 	$(UV) sync
@@ -85,6 +85,12 @@ test:
 
 coverage:
 	$(PY) -m pytest -q --cov=invoice_automation --cov-report=term-missing
+
+# End-to-end dry-run integration test: runs src/main.py as a subprocess
+# with real files (config, CSV, HTML template) through the full pipeline.
+# No SMTP or Drive access (--dry-run --no-archive, no drive config section).
+integration-test:
+	$(PY) -m pytest -q tests/test_integration.py -v
 
 # Verify the rclone protondrive session (username + password + TOTP secret;
 # the session token is persisted in ~/.config/rclone/rclone.conf)

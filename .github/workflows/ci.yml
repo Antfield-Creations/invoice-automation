@@ -35,5 +35,8 @@ jobs:
       - name: Test with coverage
         run: make coverage
 
+      - name: Integration test (dry-run pipeline)
+        run: make integration-test
+
       - name: Guard - no PII in the repository
         run: make check-no-pii
