@@ -183,7 +183,7 @@ def _run_cli_session(config: BridgeConfig, totp: str, raw_path: Path) -> str:
             f'Bridge CLI session failed: {e} (raw: {raw_path})'
         ) from e
     finally:
-        child.close()
+        child.close(force=True)
 
     raw = log.getvalue()
     raw_path.write_text(raw)
