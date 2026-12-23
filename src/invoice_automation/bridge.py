@@ -125,7 +125,7 @@ def _run_cli_session(config: BridgeConfig, totp: str, raw_path: Path) -> BridgeC
     try:
         logger.debug('Waiting for initial prompt...')
         child.expect('>>> ')
-        logger.debug('Sending login command for {}', config.username)
+        logger.debug('Sending login command')
         child.sendline('login')
         child.expect([r'Username:', r'Email:', r'login:', r'username:'])
         child.sendline(config.username)
@@ -141,7 +141,7 @@ def _run_cli_session(config: BridgeConfig, totp: str, raw_path: Path) -> BridgeC
         # Extract credentials using pexpect capture groups.
         # \s+ tolerates any whitespace (1 space, 2 spaces, tabs) — stable
         # against formatting changes in Bridge's output.
-        logger.debug('Requesting info for {}', config.username)
+        logger.debug('Requesting info')
         child.sendline(f'info {config.username}')
 
         # IMAP block first, then SMTP block.
@@ -178,7 +178,7 @@ def _run_cli_session(config: BridgeConfig, totp: str, raw_path: Path) -> BridgeC
         smtp_user=smtp_user,
         smtp_pass=smtp_pass,
     )
-    logger.success('Credentials extracted: IMAP={}, SMTP={}', imap_user, smtp_user)
+    logger.success('Credentials extracted (IMAP + SMTP)')
     return creds
 
 
@@ -190,7 +190,7 @@ def login_and_get_credentials(config: BridgeConfig, raw_path: Path) -> BridgeCre
     auth error 8002). Retries run on a warm profile. The TOTP is computed
     fresh on every attempt.
     """
-    logger.info('Starting Bridge login for {} (max {} attempts)', config.username, config.max_attempts)
+    logger.info('Starting Bridge login (max {} attempts)', config.max_attempts)
     check_binary(config)
 
     @retry(
