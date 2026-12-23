@@ -1,6 +1,6 @@
 [build-system]
 # uv's native build backend: builds and installs the src/invoice_automation package itself
-requires = ["uv_build>=0.13"]
+requires = ["uv_build==0.13.17"]
 build-backend = "uv_build"
 
 [project]
@@ -10,27 +10,34 @@ description = "Automate the boring stuff: monthly recurring invoices for Atelier
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "icalendar>=7.3.3",
-    "jinja2",      # renders HTML invoice templates with recipient/invoice data (src/invoice_automation/render.py)
-    "odfpy",       # reads the members spreadsheet .ods export (src/invoice_automation/recipients.py)
-    "pyyaml",      # loads config.yaml (src/invoice_automation/config.py)
-    "recurring-ical-events>=3.10.3",
-    "weasyprint",  # HTML -> PDF invoice rendering (src/invoice_automation/render.py); needs system pango libs, see `make install-system`
+    "icalendar==7.3.3",              # Parse iCal calendar events
+    "jinja2==3.1.6",                 # renders HTML invoice templates with recipient/invoice data (src/invoice_automation/render.py)
+    "loguru==0.8.0",                 # structured logging with context (src/invoice_automation/bridge.py, drive.py)
+    "odfpy==1.4.1",                  # reads the members spreadsheet .ods export (src/invoice_automation/recipients.py)
+    "pexpect==4.9.0",                # pty spawn + expect() for Bridge CLI login (src/invoice_automation/bridge.py)
+    "pyyaml==6.0.4",                 # loads config.yaml (src/invoice_automation/config.py)
+    "recurring-ical-events==3.10.3", # parse series of recurring calendar events
+    "tenacity==9.2.1",               # retry with backoff for Bridge/rclone auth (src/invoice_automation/bridge.py, drive.py)
+    "weasyprint==70.0",              # HTML -> PDF invoice rendering (src/invoice_automation/render.py); needs system pango libs, see `make install-system`
 ]
 
 [dependency-groups]
 dev = [
-    "pytest",      # test runner for tests/ (`make test`)
-    "pytest-cov",  # coverage measurement (`make coverage`)
-    "ruff",        # linter/formatter checks (`make lint`)
+    "pytest==9.2.0",      # test runner for tests/ (`make test`)
+    "pytest-cov==7.1.0",  # coverage measurement (`make coverage`)
+    "ruff==0.17.6",       # linter/formatter checks (`make lint`)
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
 [tool.coverage.run]
-# entry-point shims; exercised via subprocess in tests/test_main.py / tests/test_calendar.py
-omit = ["src/main.py", "src/calendar_main.py"]
+# entry-point shims; exercised via subprocess in tests/unit/test_main.py / tests/unit/test_calendar.py
+omit = ["src/main.py", "src/calendar_main.py", "src/bridge_main.py", "src/bridge_login_main.py", "src/drive_main.py"]
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true
 
 [tool.ruff]
 src = ["src"]

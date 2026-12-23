@@ -143,7 +143,7 @@ Two workflows, deliberately separated:
 
 - `.github/workflows/ci.yml` — code changes only: runs on `push` and
   `pull_request`, executes `make install-system`, `uv sync`, `make lint`,
-  `make coverage`, `make check-no-pii`.
+  `make coverage` (unit + integration tests), `make check-no-pii`.
 - `.github/workflows/invoice.yml` — invoicing: **never on push**, only
   `schedule` cron `0 8 23 * *` (23rd of the month, 08:00 UTC) and
   `workflow_dispatch` with inputs `year` (empty = default: year of next month),

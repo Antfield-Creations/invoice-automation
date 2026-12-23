@@ -118,7 +118,7 @@ def test_recipients_fetched_from_drive_when_no_local_file(workspace, monkeypatch
         assert remote_path == "/Ledenadministratie.ods"
         local_dir.mkdir(parents=True, exist_ok=True)
         target = local_dir / "Ledenadministratie.ods"
-        from test_recipients import _write_ods
+        from unit.test_recipients import _write_ods
         _write_ods(target, MEMBERS_ROWS)
         return target
 
