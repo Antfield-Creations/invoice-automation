@@ -1,6 +1,6 @@
 [build-system]
 # uv's native build backend: builds and installs the src/invoice_automation package itself
-requires = ["uv_build==0.13.17"]
+requires = ["uv_build==0.14.0"]
 build-backend = "uv_build"
 
 [project]
@@ -25,7 +25,7 @@ dependencies = [
 dev = [
     "pytest==9.2.0",      # test runner for tests/ (`make test`)
     "pytest-cov==7.1.0",  # coverage measurement (`make coverage`)
-    "ruff==0.17.7",       # linter/formatter checks (`make lint`)
+    "ruff==0.17.8",       # linter/formatter checks (`make lint`)
 ]
 
 [tool.pytest.ini_options]
